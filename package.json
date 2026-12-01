@@ -197,8 +197,7 @@
   },
   "dependencies": {
     "@lumine-code/native-spelling": "github:lumine-code/native-spelling#48fbde15ce598b085e05535c66396c3d74cc4b93",
-    "debug": "^4.4.3",
-    "multi-integer-range": "^6.1.0"
+    "debug": "^4.4.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
