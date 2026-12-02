@@ -209,13 +209,5 @@
   },
   "allowScripts": {
     "github:lumine-code/native-spelling#48fbde15ce598b085e05535c66396c3d74cc4b93": true
-  },
-  "overrides": {
-    "eslint@^10.16.0": {
-      "minimatch": "11.0.10"
-    },
-    "@eslint/config-array@0.23.5": {
-      "minimatch": "11.0.10"
-    }
   }
 }
