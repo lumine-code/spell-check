@@ -89,11 +89,10 @@ describe("Spell Check selection lifetime", () => {
   it("lets the newest explicit selection check own publication before its answer arrives", async () => {
     const first = check();
     const second = check();
-    complete();
     await first;
     expect(main.indie.getMessages()).toEqual([]);
-    expect(replies.length).toBe(2);
-    complete(1);
+    expect(replies.length).toBe(1);
+    complete();
     await second;
     expect(main.indie.getMessages().length).toBe(1);
   });

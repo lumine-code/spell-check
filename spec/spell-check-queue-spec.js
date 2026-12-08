@@ -1,3 +1,4 @@
+const path = require("node:path");
 const queue = require("../lib/spell-check-queue");
 
 // A manager whose checks finish when the spec says so.
@@ -5,8 +6,8 @@ function deferredManager() {
   const pending = [];
   return {
     pending,
-    check(_args, text) {
-      return new Promise((resolve) => pending.push({ text, resolve }));
+    check(args, text) {
+      return new Promise((resolve, reject) => pending.push({ args, text, resolve, reject }));
     },
     settleFirst(misspellings = []) {
       pending.shift().resolve({ misspellings });
@@ -28,6 +29,14 @@ describe("lib/spell-check-queue", () => {
     editor.setText(text);
     editors.push(editor);
     return editor;
+  };
+
+  const split = (editor) => {
+    const copy = editor.copy();
+    lumine.workspace.paneForItem(editor).splitRight({ items: [copy], activate: false });
+    editors.push(copy);
+    expect(copy.getBuffer()).toBe(editor.getBuffer());
+    return copy;
   };
 
   beforeEach(() => {
@@ -163,6 +172,179 @@ describe("lib/spell-check-queue", () => {
     manager.settleFirst();
     await secondDone;
     expect(queue.queue.length).toBe(0);
+  });
+
+  it("runs one pending job for both views and gives it the active subscriber's priority", async () => {
+    const blocker = await editorWith("blocking");
+    const editor = await editorWith("shared");
+    const other = split(editor);
+    const unrelated = await editorWith("unrelated");
+    lumine.workspace.paneForItem(other).activateItem(other);
+    lumine.workspace.paneForItem(other).activate();
+    expect(lumine.workspace.getActiveTextEditor()).toBe(other);
+
+    const blocked = queue.check(manager, blocker);
+    const first = queue.check(manager, editor);
+    const second = queue.check(manager, other);
+    const background = queue.check(manager, unrelated);
+    expect(queue.queue.length).toBe(2);
+    manager.settleFirst();
+    await blocked;
+    expect(manager.pending.map(({ text }) => text)).toEqual(["shared"]);
+
+    const ranges = [
+      [
+        [0, 0],
+        [0, 6],
+      ],
+    ];
+    manager.settleFirst(ranges);
+    expect(await Promise.all([first, second])).toEqual([ranges, ranges]);
+    expect(manager.pending.map(({ text }) => text)).toEqual(["unrelated"]);
+    manager.settleFirst();
+    await background;
+  });
+
+  it("retires aborted and destroyed subscribers while the other split still waits", async () => {
+    const editor = await editorWith("shared");
+    const closing = split(editor);
+    const remaining = split(editor);
+    const controller = new AbortController();
+    const addAbort = spyOn(controller.signal, "addEventListener").and.callThrough();
+    const removeAbort = spyOn(controller.signal, "removeEventListener").and.callThrough();
+    const aborted = queue.check(manager, editor, { signal: controller.signal });
+    const closed = queue.check(manager, closing);
+    const survivor = queue.check(manager, remaining);
+
+    controller.abort();
+    closing.destroy();
+    expect(await Promise.all([aborted, closed])).toEqual([null, null]);
+    expect(removeAbort).toHaveBeenCalledOnceWith("abort", addAbort.calls.mostRecent().args[1]);
+
+    const ranges = [
+      [
+        [0, 0],
+        [0, 6],
+      ],
+    ];
+    manager.settleFirst(ranges);
+    expect(await survivor).toEqual(ranges);
+    expect(manager.pending.length).toBe(0);
+    expect(queue.queue.length).toBe(0);
+  });
+
+  it("keeps revisions separate even when an edit restores the original text", async () => {
+    const editor = await editorWith("shared");
+    const other = split(editor);
+    const stale = queue.check(manager, editor);
+    editor.setText("changed");
+    editor.setText("shared");
+    const fresh = queue.check(manager, other);
+    manager.settleFirst();
+    expect(await stale).toBeNull();
+    expect(manager.pending.map(({ text }) => text)).toEqual(["shared"]);
+    manager.settleFirst();
+    expect(await fresh).toEqual([]);
+  });
+
+  it("uses a replacement manager and supersedes only the requesting view", async () => {
+    const editor = await editorWith("shared");
+    const other = split(editor);
+    const replacement = deferredManager();
+    const superseded = queue.check(manager, editor);
+    const original = queue.check(manager, other);
+    const updated = queue.check(replacement, editor);
+    expect(await superseded).toBeNull();
+    expect(replacement.pending.length).toBe(0);
+
+    const ranges = [
+      [
+        [0, 0],
+        [0, 6],
+      ],
+    ];
+    manager.settleFirst(ranges);
+    expect(await original).toEqual(ranges);
+    expect(replacement.pending.map(({ text }) => text)).toEqual(["shared"]);
+    replacement.settleFirst();
+    expect(await updated).toEqual([]);
+  });
+
+  it("keeps file paths and their project-relative arguments current", async () => {
+    const editor = await editorWith("shared");
+    const other = split(editor);
+    const originalPath = path.join(__dirname, "original.txt");
+    const updatedPath = path.join(__dirname, "updated.txt");
+    const buffer = editor.getBuffer();
+    buffer.setPath(originalPath);
+    const revision = buffer.getTextRevision();
+    const stale = queue.check(manager, editor);
+    expect(manager.pending[0].args.relativePath).toBe(originalPath);
+
+    buffer.setPath(updatedPath);
+    expect(buffer.getTextRevision()).toBe(revision);
+    const fresh = queue.check(manager, other);
+    manager.settleFirst();
+    expect(await stale).toBeNull();
+    expect(manager.pending[0].args.relativePath).toBe(updatedPath);
+    manager.settleFirst();
+    expect(await fresh).toEqual([]);
+  });
+
+  it("shares a whole-buffer selection with lint when their text is identical", async () => {
+    const editor = await editorWith("shared");
+    const other = split(editor);
+    const lint = queue.check(manager, editor);
+    const selected = queue.check(manager, other, { kind: "selection", text: "shared" });
+    expect(queue.queue.length).toBe(0);
+    manager.settleFirst();
+    expect(await Promise.all([lint, selected])).toEqual([[], []]);
+    expect(manager.pending.length).toBe(0);
+  });
+
+  it("rejects all live subscribers on failure and checks the same input again later", async () => {
+    const editor = await editorWith("shared");
+    const other = split(editor);
+    const controller = new AbortController();
+    const cancelled = queue.check(manager, editor, {
+      kind: "selection",
+      signal: controller.signal,
+    });
+    const first = expectAsync(queue.check(manager, editor)).toBeRejectedWithError(
+      "provider failed",
+    );
+    const second = expectAsync(queue.check(manager, other)).toBeRejectedWithError(
+      "provider failed",
+    );
+    controller.abort();
+    expect(await cancelled).toBeNull();
+    expect(queue.queue.length).toBe(0);
+    manager.pending.shift().reject(new Error("provider failed"));
+    await Promise.all([first, second]);
+
+    const retry = queue.check(manager, other);
+    expect(manager.pending.length).toBe(1);
+    manager.settleFirst();
+    expect(await retry).toEqual([]);
+  });
+
+  it("clears every subscriber and keeps the slot occupied until the old check settles", async () => {
+    const editor = await editorWith("shared");
+    const other = split(editor);
+    const running = queue.check(manager, editor);
+    const joined = queue.check(manager, other);
+    const queued = queue.check(manager, other, { text: "other", kind: "selection" });
+    queue.clear();
+    expect(await Promise.all([running, joined, queued])).toEqual([null, null, null]);
+    expect(queue.queue.length).toBe(0);
+
+    const fresh = queue.check(manager, editor);
+    expect(manager.pending.length).toBe(1);
+    manager.pending.shift().reject(new Error("retired provider failed"));
+    await flushMicrotasks();
+    expect(manager.pending.map(({ text }) => text)).toEqual(["shared"]);
+    manager.settleFirst();
+    expect(await fresh).toEqual([]);
   });
 
   it("takes the active editor out of the queue ahead of the rest", async () => {

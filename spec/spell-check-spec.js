@@ -147,6 +147,42 @@ describe("spell-check", () => {
       expect(await lint()).toEqual([]);
     });
 
+    it("checks again when the known-word list changes during a split view's lint", async () => {
+      editor.setText("thiss");
+      const other = editor.copy();
+      let releaseCheck;
+      const checkGate = new Promise((resolve) => {
+        releaseCheck = resolve;
+      });
+      try {
+        lumine.workspace.getActivePane().splitRight({ items: [other], activate: false });
+        const manager = main.getInstance(main.globalArgs);
+        const dictionaryCheck = manager.check.bind(manager);
+        let firstResult;
+        const check = spyOn(manager, "check").and.callFake((args, text) => {
+          const result = dictionaryCheck(args, text);
+          if (firstResult) return result;
+          firstResult = result;
+          return checkGate.then(() => result);
+        });
+
+        const first = lint();
+        await conditionPromise(() => firstResult);
+        expect((await firstResult).misspellings.length).toBe(1);
+        lumine.config.set("spell-check.knownWords", ["thiss"]);
+        const second = linter.lint(other);
+        expect(check).toHaveBeenCalledTimes(1);
+
+        releaseCheck();
+        expect(await first).toBeNull();
+        expect(await second).toEqual([]);
+        expect(check).toHaveBeenCalledTimes(2);
+      } finally {
+        releaseCheck();
+        other.destroy();
+      }
+    });
+
     it("clears its messages for an editor checking has been toggled off in", async () => {
       editor.setText("thiss");
       expect((await lint()).length).toBe(1);
@@ -512,18 +548,60 @@ describe("spell-check", () => {
 
     // A selection check and the ongoing check of the same buffer are different
     // questions; neither may cancel the other.
-    it("does not supersede the buffer's own check", async () => {
-      editor.setText("a documnet here");
+    it("checks a manual selection independently of the buffer's own lint", async () => {
+      lumine.config.set("spell-check.grammars", ["source.js comment"]);
+      const text = "// thiss\nconst documnet = 1;";
+      editor.setText(text);
       editor.setSelectedBufferRange([
-        [0, 2],
-        [0, 10],
+        [1, 6],
+        [1, 14],
       ]);
+      const check = spyOn(main.getInstance(main.globalArgs), "check").and.callThrough();
 
       const buffered = lint();
       await checkSpelling();
 
-      expect((await buffered).length).toBe(1);
-      expect(published[0].length).toBe(1);
+      expect(wordsIn(await buffered)).toEqual(["thiss"]);
+      expect(wordsIn(published[0])).toEqual(["documnet"]);
+      expect(published[0][0].location.position).toEqual([
+        [1, 6],
+        [1, 14],
+      ]);
+      expect(check).toHaveBeenCalledTimes(2);
+      expect(check.calls.allArgs().map(([, checkedText]) => checkedText)).toEqual([
+        text,
+        "documnet",
+      ]);
+    });
+
+    it("shares identical selected text and publishes only the latest view's range", async () => {
+      editor.setText("documnet\nthe documnet");
+      editor.setSelectedBufferRange([
+        [0, 0],
+        [0, 8],
+      ]);
+      const other = editor.copy();
+      const otherSelection = [
+        [1, 4],
+        [1, 12],
+      ];
+      try {
+        lumine.workspace.getActivePane().splitRight({ items: [other], activate: false });
+        other.setSelectedBufferRange(otherSelection);
+        const check = spyOn(main.getInstance(main.globalArgs), "check").and.callThrough();
+
+        lumine.commands.dispatch(editor.getElement(), "spell-check:check-spelling");
+        lumine.commands.dispatch(other.getElement(), "spell-check:check-spelling");
+        await conditionPromise(() => published.length > 0);
+
+        expect(check).toHaveBeenCalledTimes(1);
+        expect(check.calls.argsFor(0)[1]).toBe("documnet");
+        expect(
+          published.map((messages) => messages.map(({ location }) => location.position)),
+        ).toEqual([[otherSelection]]);
+      } finally {
+        other.destroy();
+      }
     });
   });
 
@@ -564,6 +642,47 @@ describe("spell-check", () => {
       // A raw range pair, not a `Range`: normalizing these into the editor's
       // types is the linter's job, not the provider's.
       expect(messages[0].location.position[0][0]).toBe(0);
+    });
+
+    it("shares the raw check between split views and filters scopes in each view", async () => {
+      lumine.config.set("spell-check.grammars", ["source.js comment"]);
+      editor.setText("// thiss\nthatt();");
+      const other = editor.copy();
+      let releaseGrammar;
+      const grammarGate = new Promise((resolve) => {
+        releaseGrammar = resolve;
+      });
+      try {
+        lumine.workspace.getActivePane().splitRight({ items: [other], activate: false });
+        expect(other.getBuffer()).toBe(editor.getBuffer());
+        const check = spyOn(main.getInstance(main.globalArgs), "check").and.callThrough();
+        const firstScopes = spyOn(
+          editor,
+          "getScopeDescriptorsForBufferPositions",
+        ).and.callThrough();
+        const otherScopes = spyOn(other, "getScopeDescriptorsForBufferPositions").and.callThrough();
+        const whenGrammarSettled = editor.whenGrammarSettled.bind(editor);
+        spyOn(editor, "whenGrammarSettled").and.callFake(async (options) => {
+          await grammarGate;
+          return whenGrammarSettled(options);
+        });
+
+        const first = lint();
+        const otherMessages = await linter.lint(other);
+        expect(wordsIn(otherMessages)).toEqual(["thiss"]);
+        expect(otherScopes).toHaveBeenCalledTimes(1);
+        expect(firstScopes).not.toHaveBeenCalled();
+
+        releaseGrammar();
+        const firstMessages = await first;
+        expect(wordsIn(firstMessages)).toEqual(["thiss"]);
+        expect(firstMessages[0].location.position).not.toBe(otherMessages[0].location.position);
+        expect(firstScopes).toHaveBeenCalledTimes(1);
+        expect(check).toHaveBeenCalledTimes(1);
+      } finally {
+        releaseGrammar();
+        other.destroy();
+      }
     });
 
     it("does not resolve scope descriptors when nothing narrows the buffer", async () => {
