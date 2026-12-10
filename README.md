@@ -44,7 +44,7 @@ Selecting **None** as a file's grammar disables spelling checks, including expli
 
 A misspelling is reported as a hint by default: a subtle underline without a gutter dot. Set **Severity** to `error` to use a red underline.
 
-Corrections are autocomplete suggestions. `spell-check:correct-misspelling` opens the autocomplete menu on the misspelling under the cursor and the corrections are at the top of it; picking one replaces the whole word, wherever inside it the cursor happened to be. A misspelling with exactly one correction is simply fixed, since the menu confirms a lone suggestion without opening. They do not appear while typing — only when the menu is asked for. With the `intentions` package installed the same set is in its code-action menu too, beside a language server's own fixes.
+The **Correct Spelling** command opens the autocomplete menu with spelling corrections for the word under the cursor. Choosing a correction replaces the whole word. With automatic confirmation enabled, Autocomplete applies a lone correction directly. Spelling corrections also appear at the top of ordinary manual completion and in the `intentions` code-action menu.
 
 `spell-check:add-known-word` is a command rather than a menu row, because adding a word to the dictionary changes a setting instead of replacing text. It always works. **Offer Known Word Actions** is a separate question — whether the same action is also offered among the code actions at the cursor — and does not gate the command.
 
@@ -71,6 +71,7 @@ Misspellings are the linter's markers, so they are styled with its severity clas
 - [`spell-check`](docs/spell-check.md): consumed to combine external checker modules with the built-in checkers.
 - `linter.provider`: provided to report each misspelling as a diagnostic.
 - `autocomplete.provider`: provided to offer the corrections in the autocomplete menu, above the buffer's own words.
+- `autocomplete.suggestion-list`: consumed to show a misspelling's corrections in the shared list for that editor.
 - `intentions.list`: provided to offer the corrections as code actions at the cursor.
 - `linter.registry`: consumed to publish explicit spelling results, which persist until they are replaced.
 - `linter.lint`: consumed to refresh document diagnostics when spelling settings change.

@@ -4,7 +4,7 @@ describe("spelling context correction target", () => {
     await lumine.packages.activatePackage("language-text");
   });
 
-  let main, editor, element, calls, dispatch;
+  let main, editor, element, activate, suggestionListLease;
   function seed() {
     const checker = main.checkers.get(editor);
     checker.messages = checker.buildMessages([
@@ -50,26 +50,18 @@ describe("spelling context correction target", () => {
     element = lumine.views.getView(editor);
     seed();
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    calls = [];
-    dispatch = lumine.commands.dispatch.bind(lumine.commands);
-    // Intercept the outer UI opener only; actual context templates and command/provider routes remain live.
-    spyOn(lumine.commands, "dispatch").and.callFake((target, command, detail) => {
-      if (command === "autocomplete:activate") {
-        calls.push({
-          target,
-          detail,
-          suggestions: main.provideAutocomplete().getSuggestions({
-            editor,
-            bufferPosition: editor.getCursorBufferPosition(),
-            activatedManually: true,
-          }),
-        });
-        return;
-      }
-      return dispatch(target, command, detail);
-    });
+    activate = jasmine.createSpy("activate suggestion list");
+    suggestionListLease = lumine.packages.serviceHub.provide(
+      "autocomplete.suggestion-list",
+      "1.0.0",
+      {
+        activate,
+        cancel() {},
+      },
+    );
   });
   afterEach(async () => {
+    suggestionListLease?.dispose();
     await lumine.packages.deactivatePackage("spell-check");
     editor.destroy();
   });
@@ -125,8 +117,16 @@ describe("spelling context correction target", () => {
     const item = contextItem();
     expect(editor.getCursorBufferPosition().toArray()).toEqual([0, 0]);
     await lumine.commands.dispatch(element, item.command, item.commandDetail);
-    expect(calls.length).toBe(1);
-    expect(calls[0]?.suggestions.map((item) => item.text)).toEqual(["correct"]);
+    expect(activate).toHaveBeenCalledTimes(1);
+    const [target, { suggestions = [] } = {}] = activate.calls.argsFor(0);
+    expect(target).toBe(editor);
+    expect(suggestions.map((suggestion) => suggestion.text)).toEqual(["correct"]);
+    expect(suggestions[0]?.ranges?.map((range) => range.serialize())).toEqual([
+      [
+        [0, 5],
+        [0, 12],
+      ],
+    ]);
     expect(editor.getCursorBufferPosition().column).toBeGreaterThanOrEqual(5);
     expect(editor.getText()).toBe("good zzzzzzz");
   });
@@ -136,7 +136,7 @@ describe("spelling context correction target", () => {
     editor.setText("good correct");
     editor.setCursorBufferPosition([0, 7]);
     await lumine.commands.dispatch(element, item.command, item.commandDetail);
-    expect(calls.length).toBe(0);
+    expect(activate).not.toHaveBeenCalled();
     expect(editor.getText()).toBe("good correct");
   });
 
@@ -147,13 +147,13 @@ describe("spelling context correction target", () => {
     seed();
     editor.setCursorBufferPosition([0, 7]);
     await lumine.commands.dispatch(element, item.command, item.commandDetail);
-    expect(calls.length).toBe(0);
+    expect(activate).not.toHaveBeenCalled();
   });
 
   it("keeps the current caret semantics for the ordinary command", async () => {
     editor.setCursorBufferPosition([0, 7]);
     await lumine.commands.dispatch(element, "spell-check:correct-misspelling");
-    expect(calls.length).toBe(1);
+    expect(activate).toHaveBeenCalledTimes(1);
     expect(editor.getCursorBufferPosition().toArray()).toEqual([0, 7]);
   });
 });

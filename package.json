@@ -184,6 +184,11 @@
     }
   },
   "consumedServices": {
+    "autocomplete.suggestion-list": {
+      "versions": {
+        "^1.0.0": "consumeAutocompleteSuggestionList"
+      }
+    },
     "spell-check": {
       "versions": {
         "^1.0.0": "consumeSpellCheckers"

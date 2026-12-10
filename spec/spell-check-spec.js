@@ -1039,54 +1039,110 @@ describe("spell-check", () => {
       expect(lumine.config.get("spell-check.knownWords")).toEqual([]);
     });
 
-    // The command opens the autocomplete menu, which this package supplies the
-    // corrections to. There is no picker of our own any more.
-    it("opens the autocomplete menu from the command", async () => {
-      editor.setText("thiss");
-      await lint();
-      const dispatched = [];
-      spyOn(lumine.commands, "dispatch").and.callFake((target, name, detail) => {
-        dispatched.push({ name, detail });
+    describe("the correction command", () => {
+      const command = "spell-check:correct-misspelling";
+      const register = (service) =>
+        lumine.packages.serviceHub.provide("autocomplete.suggestion-list", "1.0.0", service);
+      let service, registration;
+
+      beforeEach(() => {
+        service = { activate: jasmine.createSpy("activate suggestion list"), cancel() {} };
+        registration = register(service);
       });
 
-      main.correctMisspelling({ target: lumine.views.getView(editor) });
+      afterEach(() => registration.dispose());
 
-      expect(dispatched).toEqual([
-        { name: "autocomplete:activate", detail: { activatedManually: true } },
-      ]);
-    });
+      it("passes its replacement suggestions and the dispatch editor to a substitute", async () => {
+        editor.setText("thiss");
+        editor.setCursorBufferPosition([0, 2]);
+        await lint();
 
-    it("opens corrections for a checked mini editor instead of the file behind it", () => {
-      const miniEditor = lumine.workspace.buildTextEditor({ mini: true });
-      const registration = lumine.textEditors.add(miniEditor, { role: "input" });
-      const miniElement = lumine.views.getView(miniEditor);
-      lumine.workspace.getElement().appendChild(miniElement);
-      main.checkers.set(miniEditor, {
-        correctionsAt: jasmine.createSpy("correctionsAt").and.returnValue({}),
+        lumine.commands.dispatch(editor.getElement(), command);
+
+        expect(service.activate).toHaveBeenCalledTimes(1);
+        const [target, { suggestions = [] } = {}] = service.activate.calls.argsFor(0);
+        expect(target).toBe(editor);
+        const correction = suggestions.find((suggestion) => suggestion.text === "this");
+        expect(correction?.text).toBe("this");
+        expect(correction?.ranges?.map((range) => range.serialize())).toEqual([
+          [
+            [0, 0],
+            [0, 5],
+          ],
+        ]);
       });
-      const dispatch = spyOn(lumine.commands, "dispatch");
 
-      try {
-        main.correctMisspelling({ target: miniElement });
-
-        expect(dispatch).toHaveBeenCalledWith(miniElement, "autocomplete:activate", {
-          activatedManually: true,
+      it("opens corrections for the dispatch target when it is a checked mini editor", () => {
+        const miniEditor = lumine.workspace.buildTextEditor({ mini: true });
+        const editorRegistration = lumine.textEditors.add(miniEditor, { role: "input" });
+        const miniElement = lumine.views.getView(miniEditor);
+        lumine.workspace.getElement().appendChild(miniElement);
+        miniEditor.setGrammar(editor.getGrammar());
+        miniEditor.setText("thiss");
+        const range = miniEditor.getBuffer().getRange();
+        main.checkers.set(miniEditor, {
+          correctionsAt: () => ({
+            range,
+            corrections: [{ isSuggestion: true, suggestion: "this" }],
+          }),
         });
-      } finally {
-        registration.dispose();
-        miniEditor.destroy();
-      }
-    });
 
-    it("opens nothing from the command away from a misspelling", async () => {
-      editor.setText("correct");
-      await lint();
-      const dispatched = [];
-      spyOn(lumine.commands, "dispatch").and.callFake((target, name) => dispatched.push(name));
+        try {
+          expect(lumine.workspace.getActiveTextEditor()).toBe(editor);
+          lumine.commands.dispatch(miniElement, command);
 
-      main.correctMisspelling({ target: lumine.views.getView(editor) });
+          expect(service.activate).toHaveBeenCalledTimes(1);
+          const [target, { suggestions = [] } = {}] = service.activate.calls.argsFor(0);
+          expect(target).toBe(miniEditor);
+          expect(suggestions.map((suggestion) => suggestion.text)).toEqual(["this"]);
+          expect(suggestions[0]?.ranges?.map((range) => range.serialize())).toEqual([
+            [
+              [0, 0],
+              [0, 5],
+            ],
+          ]);
+        } finally {
+          editorRegistration.dispose();
+          miniEditor.destroy();
+        }
+      });
 
-      expect(dispatched).toEqual([]);
+      it("opens nothing from the command away from a misspelling", async () => {
+        editor.setText("correct");
+        await lint();
+
+        lumine.commands.dispatch(editor.getElement(), command);
+
+        expect(service.activate).not.toHaveBeenCalled();
+      });
+
+      it("keeps live provider registrations and disables the command after the last is withdrawn", async () => {
+        editor.setText("thiss");
+        await lint();
+        const target = editor.getElement();
+        const replacement = { ...service, activate: jasmine.createSpy("activate replacement") };
+        const override = register(replacement);
+        const duplicate = register(service);
+        try {
+          registration.dispose();
+          lumine.commands.dispatch(target, command);
+          expect(service.activate).toHaveBeenCalledTimes(1);
+          expect(replacement.activate).not.toHaveBeenCalled();
+
+          duplicate.dispose();
+          lumine.commands.dispatch(target, command);
+          expect(replacement.activate).toHaveBeenCalledTimes(1);
+
+          override.dispose();
+          expect(lumine.commands.canDispatch(target, command)).toBe(false);
+          lumine.commands.dispatch(target, command);
+          expect(service.activate).toHaveBeenCalledTimes(1);
+          expect(replacement.activate).toHaveBeenCalledTimes(1);
+        } finally {
+          duplicate.dispose();
+          override.dispose();
+        }
+      });
     });
   });
 
