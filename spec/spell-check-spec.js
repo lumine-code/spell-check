@@ -40,6 +40,56 @@ describe("spell-check", () => {
     editor.destroy();
   });
 
+  describe("diagnostic refresh", () => {
+    it("refreshes the active file for settings and the dispatch document for a toggle", async () => {
+      const active = await lumine.workspace.open();
+      active.setGrammar(editor.getGrammar());
+      const lintEditor = jasmine.createSpy("lintEditor").and.resolveTo();
+      const edge = lumine.packages.serviceHub.provide("linter.lint", "1.0.0", { lintEditor });
+      try {
+        lumine.config.set("spell-check.severity", "error");
+        expect(lintEditor).toHaveBeenCalledTimes(1);
+        const [target, options] = lintEditor.calls.mostRecent().args;
+        expect(target).toBe(active);
+        expect(options.signal.aborted).toBeFalse();
+
+        lumine.commands.dispatch(editor.getElement(), "spell-check:toggle");
+        expect(lintEditor.calls.mostRecent().args[0]).toBe(editor);
+        expect(lintEditor).toHaveBeenCalledTimes(2);
+      } finally {
+        edge.dispose();
+        active.destroy();
+      }
+    });
+
+    it("cancels the retired provider's pass and restores the existing edge", async () => {
+      const base = { lintEditor: jasmine.createSpy("base lint").and.resolveTo() };
+      const pending = Promise.withResolvers();
+      const override = {
+        lintEditor: jasmine.createSpy("override lint").and.returnValue(pending.promise),
+      };
+      const baseLease = main.consumeLinterLint(base);
+      const overrideLease = main.consumeLinterLint(override);
+      try {
+        const request = main.relintActiveDocument();
+        const { signal } = override.lintEditor.calls.mostRecent().args[1];
+        overrideLease.dispose();
+        expect(signal.aborted).toBeTrue();
+        await main.relintActiveDocument();
+        expect(base.lintEditor).toHaveBeenCalledTimes(1);
+        const [target, options] = base.lintEditor.calls.mostRecent().args;
+        expect(target).toBe(editor);
+        expect(options.signal.aborted).toBeFalse();
+        pending.resolve();
+        await request;
+      } finally {
+        pending.resolve();
+        overrideLease.dispose();
+        baseLease.dispose();
+      }
+    });
+  });
+
   describe("the linter it provides", () => {
     it("keeps correction shortcuts off readonly editors while allowing checks", () => {
       const sink = main.consumeLinterRegistry(() => ({

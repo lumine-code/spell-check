@@ -193,6 +193,11 @@
       "versions": {
         "^1.0.0": "consumeLinterRegistry"
       }
+    },
+    "linter.lint": {
+      "versions": {
+        "^1.0.0": "consumeLinterLint"
+      }
     }
   },
   "dependencies": {

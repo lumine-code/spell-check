@@ -73,6 +73,7 @@ Misspellings are the linter's markers, so they are styled with its severity clas
 - `autocomplete.provider`: provided to offer the corrections in the autocomplete menu, above the buffer's own words.
 - `intentions.list`: provided to offer the corrections as code actions at the cursor.
 - `linter.registry`: consumed to publish explicit spelling results, which persist until they are replaced.
+- `linter.lint`: consumed to refresh document diagnostics when spelling settings change.
 
 ## Contributing
 
