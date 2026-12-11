@@ -1,3 +1,5 @@
+const { CompositeDisposable, Disposable } = require("lumine");
+
 describe("spelling context correction target", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -129,6 +131,83 @@ describe("spelling context correction target", () => {
     ]);
     expect(editor.getCursorBufferPosition().column).toBeGreaterThanOrEqual(5);
     expect(editor.getText()).toBe("good zzzzzzz");
+  });
+
+  it("uses the last live provider while the latest provider's activation retires", async () => {
+    const item = contextItem();
+    const hub = lumine.packages.serviceHub;
+    const retiredActivate = jasmine.createSpy("retired provider");
+    const invalidateAvailability = spyOn(
+      lumine.commands,
+      "invalidateAvailability",
+    ).and.callThrough();
+    let correction;
+    const cleanup = hub.consume(
+      "spec.spell-check-correction-cleanup",
+      "^1.0.0",
+      () =>
+        new Disposable(() => {
+          correction = lumine.commands.dispatch(element, item.command, item.commandDetail);
+        }),
+    );
+    const publications = { registrations: new CompositeDisposable() };
+    hub.provideForActivation("spec.spell-check-correction-cleanup", { "1.0.0": {} }, publications);
+    hub.provideForActivation(
+      "autocomplete.suggestion-list",
+      { "1.0.0": { activate: retiredActivate, cancel() {} } },
+      publications,
+    );
+
+    try {
+      expect(invalidateAvailability).not.toHaveBeenCalled();
+      publications.registrations.dispose();
+      await correction;
+
+      expect(retiredActivate).not.toHaveBeenCalled();
+      expect(activate).toHaveBeenCalledTimes(1);
+      const [target, { suggestions } = {}] = activate.calls.argsFor(0) ?? [];
+      expect(target).toBe(editor);
+      expect(suggestions?.map((suggestion) => suggestion.text)).toEqual(["correct"]);
+
+      invalidateAvailability.calls.reset();
+      suggestionListLease.dispose();
+      expect(lumine.commands.canDispatch(element, item.command)).toBe(false);
+      expect(invalidateAvailability).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup.dispose();
+      publications.registrations.dispose();
+    }
+  });
+
+  it("looks up the provider again after moving the caret to the clicked word", async () => {
+    const item = contextItem();
+    const replacement = jasmine.createSpy("new provider");
+    let replacementLease;
+    const onMove = editor.onDidChangeCursorPosition(() => {
+      suggestionListLease.dispose();
+      replacementLease = lumine.packages.serviceHub.provide(
+        "autocomplete.suggestion-list",
+        "1.0.0",
+        {
+          activate: replacement,
+          cancel() {},
+        },
+      );
+    });
+
+    try {
+      await lumine.commands.dispatch(element, item.command, item.commandDetail);
+
+      expect(activate).not.toHaveBeenCalled();
+      expect(replacement).toHaveBeenCalledTimes(1);
+      const [target, { suggestions } = {}] = replacement.calls.argsFor(0) ?? [];
+      expect(target).toBe(editor);
+      expect(suggestions?.map((suggestion) => suggestion.text)).toEqual(["correct"]);
+      expect(editor.getText()).toBe("good zzzzzzz");
+    } finally {
+      onMove.dispose();
+      replacementLease?.dispose();
+    }
   });
 
   it("declines a retained context item after its captured buffer text changes", async () => {
