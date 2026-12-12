@@ -65,6 +65,57 @@ describe("Spell Check selection lifetime", () => {
     expect(main.checkers.get(editor).selectionMessages).toEqual([]);
   });
 
+  it("measures every selection before reading one when their combined input is too large", async () => {
+    const half = 1024 * 1024;
+    editor.setText("a".repeat(half) + "\r\n" + "b".repeat(half + 1));
+    editor.setSelectedBufferRanges([
+      [
+        [0, 0],
+        [0, half],
+      ],
+      [
+        [1, 0],
+        [1, half + 1],
+      ],
+    ]);
+    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
+    const warning = spyOn(lumine.notifications, "addWarning");
+    const manager = main.getInstance(main.globalArgs);
+    manager.check.and.resolveTo({ misspellings: [] });
+    await check();
+    expect(warning).toHaveBeenCalledTimes(1);
+    const [title, options] = warning.calls.mostRecent().args;
+    expect(title).toBe("Could not complete spell checking");
+    expect(options.detail).toContain("2 Mi UTF-16");
+    expect(read).not.toHaveBeenCalled();
+    expect(manager.check).not.toHaveBeenCalled();
+  });
+
+  it("does not read later selections after the first dictionary request is cancelled", async () => {
+    editor.setText("zzzzzzz and yyyyyyy");
+    editor.setSelectedBufferRanges([
+      [
+        [0, 0],
+        [0, 7],
+      ],
+      [
+        [0, 12],
+        [0, 19],
+      ],
+    ]);
+    const [first] = editor.getSelectedBufferRanges();
+    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
+    const result = check();
+    expect(read).toHaveBeenCalledOnceWith(first);
+    await lumine.commands.dispatch(
+      lumine.workspace.getElement(),
+      "spell-check:clear-checked-selection",
+    );
+    complete();
+    await result;
+    expect(read).toHaveBeenCalledOnceWith(first);
+  });
+
   it("retains selection diagnostics during syntax paint and clears them on a source edit", async () => {
     const result = check();
     complete();
