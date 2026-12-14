@@ -206,7 +206,7 @@
     }
   },
   "dependencies": {
-    "@lumine-code/native-spelling": "github:lumine-code/native-spelling#7e3b2e1e936925a4a6b001f044794dec645276b2",
+    "@lumine-code/native-spelling": "github:lumine-code/native-spelling#747b19f01e51ddbd1ff59d1cc2e179083508e29b",
     "debug": "^4.4.3"
   },
   "devDependencies": {
@@ -218,6 +218,6 @@
     "prettier": "^3.10.2"
   },
   "allowScripts": {
-    "github:lumine-code/native-spelling#7e3b2e1e936925a4a6b001f044794dec645276b2": true
+    "github:lumine-code/native-spelling#747b19f01e51ddbd1ff59d1cc2e179083508e29b": true
   }
 }
