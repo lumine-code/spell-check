@@ -45,8 +45,6 @@ jobs:
     name: Lumine integration specs
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      LUMINE_JASMINE_REPORTER: list
     steps:
       - uses: actions/checkout@v7
         with:
@@ -80,7 +78,7 @@ jobs:
       - name: Install spec dependency packages
         working-directory: lumine
         run: node script/install-spec-packages.js --package ../spell-check --home "$RUNNER_TEMP/lumine-home" --github-env "$GITHUB_ENV"
-      - name: Run the Jasmine spec suite
+      - name: Run the editor integration tests
         working-directory: lumine
         timeout-minutes: 20
-        run: xvfb-run --auto-servernum npm start -- --test ../spell-check/spec
+        run: xvfb-run --auto-servernum node script/test-renderer.js ../spell-check/test/integration

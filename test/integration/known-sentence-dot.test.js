@@ -1,3 +1,5 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("known word sentence punctuation", () => {
   it("keeps configured whole words with sentence dots in the actual manager result", async () => {
     const main = (await lumine.packages.activatePackage("spell-check")).mainModule;
@@ -32,9 +34,7 @@ describe("known word sentence punctuation", () => {
         "...ssh-keygen...",
         ".NET.",
       ]) {
-        expect((await manager.check({}, text)).misspellings)
-          .withContext(text)
-          .toEqual([]);
+        assert.deepEqual((await manager.check({}, text)).misspellings, [], text);
       }
     } finally {
       await lumine.packages.deactivatePackage("spell-check");

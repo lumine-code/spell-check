@@ -27,11 +27,9 @@ module.exports = [
     },
   },
   {
-    files: ["eslint.config.js", "spec/**"],
+    files: ["eslint.config.js", "test/integration/**", "spec/fixtures/**"],
     languageOptions: {
       globals: {
-        ...globals.jasmine,
-        advanceClock: "readonly",
         // Waiting primitives injected onto `window` by the editor's spec harness.
         conditionPromise: "readonly",
         emitterEventPromise: "readonly",

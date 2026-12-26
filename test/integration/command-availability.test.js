@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Spell Check command availability", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -6,7 +8,7 @@ describe("Spell Check command availability", () => {
 
   let main, editor;
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    window.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("spell-check")).mainModule;
     editor = await lumine.workspace.open();
   });
@@ -14,14 +16,14 @@ describe("Spell Check command availability", () => {
     editor.destroy();
     await lumine.packages.deactivatePackage("spell-check");
   });
-  it("uses cached results-sink presence without constructing a dictionary", () => {
+  it("uses cached results-sink presence without constructing a dictionary", (t) => {
     const previous = main.indie;
-    spyOn(main, "getInstance").and.callThrough();
+    t.mock.method(main, "getInstance");
     main.indie = null;
-    expect(lumine.commands.canDispatch(editor.element, "spell-check:check-spelling")).toBe(false);
+    assert.equal(lumine.commands.canDispatch(editor.element, "spell-check:check-spelling"), false);
     main.indie = {};
-    expect(lumine.commands.canDispatch(editor.element, "spell-check:check-spelling")).toBe(true);
+    assert.equal(lumine.commands.canDispatch(editor.element, "spell-check:check-spelling"), true);
     main.indie = previous;
-    expect(main.getInstance).not.toHaveBeenCalled();
+    assert.equal(main.getInstance.mock.callCount(), 0);
   });
 });

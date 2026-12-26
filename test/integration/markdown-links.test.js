@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Markdown spelling ranges", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -16,7 +18,7 @@ describe("Markdown spelling ranges", () => {
     lumine.config.set("spell-check.grammars", ["source.gfm"]);
     lumine.config.unset("spell-check.excludedScopes");
     await lumine.packages.activatePackage("language-gfm");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    window.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open();
     editor.setGrammar(lumine.grammars.grammarForScopeName("source.gfm"));
     main = (await lumine.packages.activatePackage("spell-check")).mainModule;
@@ -32,7 +34,7 @@ describe("Markdown spelling ranges", () => {
     editor.setText(
       "![Bookmark important lines and navigate between them in the editor.](.github/demo.png)\n",
     );
-    expect(wordsIn(await linter.lint(editor))).toEqual([]);
+    assert.deepEqual(wordsIn(await linter.lint(editor)), []);
   });
 
   it("checks link text, image descriptions and titles while skipping destinations", async () => {
@@ -41,7 +43,7 @@ describe("Markdown spelling ranges", () => {
         '![captionmistak](images/assetmistak.png "imagemistak")\n' +
         "<https://automistak.invalid/pathmistak>\n",
     );
-    expect(wordsIn(await linter.lint(editor))).toEqual([
+    assert.deepEqual(wordsIn(await linter.lint(editor)), [
       "labelmistak",
       "titlemistak",
       "captionmistak",
@@ -60,7 +62,7 @@ describe("Markdown spelling ranges", () => {
 
     editor.setCursorBufferPosition([0, 0]);
     await main.checkSpelling({ target: editor.getElement() });
-    expect(wordsIn(published)).toEqual([]);
+    assert.deepEqual(wordsIn(published), []);
 
     const column = editor.getText().indexOf("pathmistak");
     editor.setSelectedBufferRange([
@@ -68,19 +70,19 @@ describe("Markdown spelling ranges", () => {
       [0, column + "pathmistak".length],
     ]);
     await main.checkSpelling({ target: editor.getElement() });
-    expect(wordsIn(published)).toEqual(["pathmistak"]);
+    assert.deepEqual(wordsIn(published), ["pathmistak"]);
   });
 
   it("checks reference link text and titles while skipping reference destinations", async () => {
     editor.setText(
       "[labelmistak][correct]\n\n" + '[correct]: folder/pathmistak.txt "titlemistak"\n',
     );
-    expect(wordsIn(await linter.lint(editor))).toEqual(["labelmistak", "titlemistak"]);
+    assert.deepEqual(wordsIn(await linter.lint(editor)), ["labelmistak", "titlemistak"]);
   });
 
   it("checks destinations again when the exclusions are cleared", async () => {
     editor.setText("[correct](pathmistak)\n");
     lumine.config.set("spell-check.excludedScopes", []);
-    expect(wordsIn(await linter.lint(editor))).toEqual(["pathmistak"]);
+    assert.deepEqual(wordsIn(await linter.lint(editor)), ["pathmistak"]);
   });
 });

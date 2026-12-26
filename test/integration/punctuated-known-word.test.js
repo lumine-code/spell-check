@@ -1,3 +1,5 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("configured technical known words", () => {
   it("preserves literal known words containing digits and dots in the actual manager result", async () => {
     const main = (await lumine.packages.activatePackage("spell-check")).mainModule;
@@ -19,10 +21,10 @@ describe("configured technical known words", () => {
       }),
     });
     try {
-      expect((await manager.check({}, "ssh-keygen")).misspellings).toEqual([]);
-      expect((await manager.check({}, "i3.large")).misspellings).toEqual([]);
-      expect((await manager.check({}, "lÚMINE.3")).misspellings).toEqual([]);
-      expect((await manager.check({}, "unrelated")).misspellings.length).toBe(1);
+      assert.deepEqual((await manager.check({}, "ssh-keygen")).misspellings, []);
+      assert.deepEqual((await manager.check({}, "i3.large")).misspellings, []);
+      assert.deepEqual((await manager.check({}, "lÚMINE.3")).misspellings, []);
+      assert.equal((await manager.check({}, "unrelated")).misspellings.length, 1);
     } finally {
       await lumine.packages.deactivatePackage("spell-check");
     }

@@ -1,5 +1,7 @@
-const manager = require("../lib/spell-check-manager");
-const KnownWordsChecker = require("../lib/known-words-checker");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const manager = require("../../lib/spell-check-manager");
+const KnownWordsChecker = require("../../lib/known-words-checker");
 
 // A checker whose results are dictated by the spec. `incorrect` ranges use the
 // half-open `{ start, end }` shape the native spellchecker returns.
@@ -63,13 +65,13 @@ function occurrences(text, word) {
 describe("SpellCheckerManager#check", () => {
   let savedCheckers;
 
-  beforeEach(() => {
+  beforeEach((t) => {
     savedCheckers = manager.checkers;
     manager.checkers = [];
     manager.log = () => {};
     // `check` calls `init`, which would otherwise append the real system,
     // known-words and locale checkers to whatever the spec set up.
-    spyOn(manager, "init").and.callFake(() => {});
+    t.mock.method(manager, "init", () => {});
   });
 
   afterEach(() => {
@@ -83,7 +85,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check("every word here is fine");
 
-    expect(misspellings).toEqual([]);
+    assert.deepEqual(misspellings, []);
   });
 
   it("converts a flagged range into buffer coordinates", async () => {
@@ -94,7 +96,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 4],
         [0, 9],
@@ -120,7 +122,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check("aaa bbb ccc");
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 0],
         [0, 3],
@@ -146,7 +148,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check("abcdefghi jkl");
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 0],
         [0, 9],
@@ -162,7 +164,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 6],
         [0, 11],
@@ -193,7 +195,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 0],
         [0, 2],
@@ -222,7 +224,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 5],
         [0, 17],
@@ -250,7 +252,7 @@ describe("SpellCheckerManager#check", () => {
     const { misspellings } = await check(text);
 
     // Only `bravo` is in both.
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 6],
         [0, 11],
@@ -267,7 +269,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([]);
+    assert.deepEqual(misspellings, []);
   });
 
   it("lets a positive-only provider clear a word the dictionary flagged", async () => {
@@ -282,7 +284,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 0],
         [0, 5],
@@ -306,7 +308,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 0],
         [0, 2],
@@ -334,7 +336,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 6],
         [0, 11],
@@ -380,7 +382,7 @@ describe("SpellCheckerManager#check", () => {
         const started = performance.now();
         const { misspellings } = await check(text);
         best = Math.min(best, performance.now() - started);
-        expect(misspellings.length).toBe(count - correct.length);
+        assert.equal(misspellings.length, count - correct.length);
       }
       return best;
     };
@@ -393,7 +395,7 @@ describe("SpellCheckerManager#check", () => {
     // machine this was written on, where the linear one takes under 2ms at both
     // sizes. The slack keeps a loaded runner green without letting quadratic
     // back in.
-    expect(large).toBeLessThan(small * 8 + 100);
+    assert.ok(large < small * 8 + 100);
   });
 
   it("does not report a misspelling that lands past the last newline", async () => {
@@ -404,7 +406,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [1, 7],
         [1, 12],
@@ -420,7 +422,7 @@ describe("SpellCheckerManager#check", () => {
 
     const { misspellings } = await check(text);
 
-    expect(misspellings).toEqual([
+    assert.deepEqual(misspellings, [
       [
         [0, 0],
         [0, 2],
@@ -445,7 +447,7 @@ describe("SpellCheckerManager#check", () => {
       const { misspellings } = await check(text);
 
       // Was reported as `- is not in the dictionary`.
-      expect(misspellings).toEqual([]);
+      assert.deepEqual(misspellings, []);
     });
 
     it("drops a remainder the second pass considers a word", async () => {
@@ -456,7 +458,7 @@ describe("SpellCheckerManager#check", () => {
 
       // `source` is in the dictionary; only `graviss` ever made the compound
       // one the service would flag.
-      expect(misspellings).toEqual([]);
+      assert.deepEqual(misspellings, []);
     });
 
     it("reports a remainder the second pass still flags, at its own range", async () => {
@@ -466,7 +468,7 @@ describe("SpellCheckerManager#check", () => {
       const { misspellings } = await check(text);
 
       // `zzzzq`, without the hyphen the subtraction left in front of it.
-      expect(misspellings).toEqual([
+      assert.deepEqual(misspellings, [
         [
           [0, 9],
           [0, 14],
@@ -474,18 +476,18 @@ describe("SpellCheckerManager#check", () => {
       ]);
     });
 
-    it("asks again only about the ranges the subtraction changed", async () => {
+    it("asks again only about the ranges the subtraction changed", async (t) => {
       const text = "zzzzq and SOFiSTiK";
       const service = compoundChecker("service", dictionary);
-      spyOn(service, "check").and.callThrough();
+      t.mock.method(service, "check");
       manager.checkers = [service, knownWords()];
 
       const { misspellings } = await check(text);
 
       // `SOFiSTiK` is cleared outright and `zzzzq` was never touched, so there
       // is nothing left to put back to the checker.
-      expect(service.check.calls.count()).toBe(1);
-      expect(misspellings).toEqual([
+      assert.equal(service.check.mock.callCount(), 1);
+      assert.deepEqual(misspellings, [
         [
           [0, 0],
           [0, 5],

@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
 describe("Spell Check selection lifetime", () => {
@@ -22,8 +24,8 @@ describe("Spell Check selection lifetime", () => {
     pending.push(promise);
     return promise;
   }
-  beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  beforeEach(async (t) => {
+    window.attachToDOM(lumine.workspace.getElement());
     lumine.config.set("spell-check.grammars", []);
     linterMain = (await lumine.packages.activatePackage("linter")).mainModule;
     main = (await lumine.packages.activatePackage("spell-check")).mainModule;
@@ -35,7 +37,9 @@ describe("Spell Check selection lifetime", () => {
     pending = [];
     providers = [];
     const manager = main.getInstance(main.globalArgs);
-    spyOn(manager, "check").and.callFake(
+    t.mock.method(
+      manager,
+      "check",
       () =>
         new Promise((resolve, reject) => {
           replies.push(resolve);
@@ -61,11 +65,11 @@ describe("Spell Check selection lifetime", () => {
     editor.setText("correct");
     complete();
     await result;
-    expect(main.indie.getMessages()).toEqual([]);
-    expect(main.checkers.get(editor).selectionMessages).toEqual([]);
+    assert.deepEqual(main.indie.getMessages(), []);
+    assert.deepEqual(main.checkers.get(editor).selectionMessages, []);
   });
 
-  it("measures every selection before reading one when their combined input is too large", async () => {
+  it("measures every selection before reading one when their combined input is too large", async (t) => {
     const half = 1024 * 1024;
     editor.setText("a".repeat(half) + "\r\n" + "b".repeat(half + 1));
     editor.setSelectedBufferRanges([
@@ -78,20 +82,20 @@ describe("Spell Check selection lifetime", () => {
         [1, half + 1],
       ],
     ]);
-    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
-    const warning = spyOn(lumine.notifications, "addWarning");
+    const read = t.mock.method(editor.getBuffer(), "getTextInRange");
+    const warning = t.mock.method(lumine.notifications, "addWarning", () => {});
     const manager = main.getInstance(main.globalArgs);
-    manager.check.and.resolveTo({ misspellings: [] });
+    manager.check.mock.mockImplementation(async () => ({ misspellings: [] }));
     await check();
-    expect(warning).toHaveBeenCalledTimes(1);
-    const [title, options] = warning.calls.mostRecent().args;
-    expect(title).toBe("Could not complete spell checking");
-    expect(options.detail).toContain("2 Mi UTF-16");
-    expect(read).not.toHaveBeenCalled();
-    expect(manager.check).not.toHaveBeenCalled();
+    assert.equal(warning.mock.callCount(), 1);
+    const [title, options] = warning.mock.calls.at(-1).arguments;
+    assert.equal(title, "Could not complete spell checking");
+    assert.ok(options.detail.includes("2 Mi UTF-16"));
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(manager.check.mock.callCount(), 0);
   });
 
-  it("does not read later selections after the first dictionary request is cancelled", async () => {
+  it("does not read later selections after the first dictionary request is cancelled", async (t) => {
     editor.setText("zzzzzzz and yyyyyyy");
     editor.setSelectedBufferRanges([
       [
@@ -104,28 +108,34 @@ describe("Spell Check selection lifetime", () => {
       ],
     ]);
     const [first] = editor.getSelectedBufferRanges();
-    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
+    const read = t.mock.method(editor.getBuffer(), "getTextInRange");
     const result = check();
-    expect(read).toHaveBeenCalledOnceWith(first);
+    assert.deepEqual(
+      read.mock.calls.map((call) => call.arguments),
+      [[first]],
+    );
     await lumine.commands.dispatch(
       lumine.workspace.getElement(),
       "spell-check:clear-checked-selection",
     );
     complete();
     await result;
-    expect(read).toHaveBeenCalledOnceWith(first);
+    assert.deepEqual(
+      read.mock.calls.map((call) => call.arguments),
+      [[first]],
+    );
   });
 
   it("retains selection diagnostics during syntax paint and clears them on a source edit", async () => {
     const result = check();
     complete();
     await result;
-    expect(main.indie.getMessages().length).toBe(1);
+    assert.equal(main.indie.getMessages().length, 1);
     const buffer = editor.getBuffer();
     buffer.getLanguageMode().emitter.emit("did-change-highlighting", buffer.getRange());
-    expect(main.indie.getMessages().length).toBe(1);
+    assert.equal(main.indie.getMessages().length, 1);
     editor.insertText("changed");
-    expect(main.indie.getMessages()).toEqual([]);
+    assert.deepEqual(main.indie.getMessages(), []);
   });
 
   it("does not publish a pending selection under a renamed editor path", async () => {
@@ -134,18 +144,18 @@ describe("Spell Check selection lifetime", () => {
     editor.getBuffer().setPath(path.join(__dirname, "selection-target.txt"));
     complete();
     await result;
-    expect(main.indie.getMessages()).toEqual([]);
+    assert.deepEqual(main.indie.getMessages(), []);
   });
 
   it("lets the newest explicit selection check own publication before its answer arrives", async () => {
     const first = check();
     const second = check();
     await first;
-    expect(main.indie.getMessages()).toEqual([]);
-    expect(replies.length).toBe(1);
+    assert.deepEqual(main.indie.getMessages(), []);
+    assert.equal(replies.length, 1);
     complete();
     await second;
-    expect(main.indie.getMessages().length).toBe(1);
+    assert.equal(main.indie.getMessages().length, 1);
   });
 
   it("keeps the explicit clear command effective while an older check is pending", async () => {
@@ -156,8 +166,8 @@ describe("Spell Check selection lifetime", () => {
     );
     complete();
     await result;
-    expect(main.indie.getMessages()).toEqual([]);
-    expect(main.checkedSelectionEditor).toBeNull();
+    assert.deepEqual(main.indie.getMessages(), []);
+    assert.equal(main.checkedSelectionEditor, null);
   });
 
   it("does not write an old result into a reactivated package's actual Indie delegate", async () => {
@@ -167,8 +177,8 @@ describe("Spell Check selection lifetime", () => {
     const delegate = main.indie;
     complete();
     await result;
-    expect(main.indie).toBe(delegate);
-    expect(delegate.getMessages()).toEqual([]);
+    assert.equal(main.indie, delegate);
+    assert.deepEqual(delegate.getMessages(), []);
   });
 
   it("keeps the current real Indie delegate until the final shared registry edge retires", () => {
@@ -178,10 +188,10 @@ describe("Spell Check selection lifetime", () => {
     providers.push(first, second);
     const delegate = main.indie;
     first.dispose();
-    expect(main.indie).toBe(delegate);
-    expect(delegate.subscriptions.disposed).toBe(false);
+    assert.equal(main.indie, delegate);
+    assert.equal(delegate.subscriptions.disposed, false);
     second.dispose();
-    expect(main.indie).not.toBeNull();
+    assert.notEqual(main.indie, null);
   });
 
   it("does not remove a reconsumed checker path through an older activation's lease", async () => {
@@ -194,27 +204,27 @@ describe("Spell Check selection lifetime", () => {
     main = (await lumine.packages.activatePackage("spell-check")).mainModule;
     const current = main.consumeSpellCheckers(checkerPath);
     old.dispose();
-    expect(main.checkerPathCounts.get(checkerPath)).toBe(1);
-    expect(main.globalArgs.checkerPaths).toContain(checkerPath);
-    expect(main.instance.checkersByPath.has(checkerPath)).toBe(true);
+    assert.equal(main.checkerPathCounts.get(checkerPath), 1);
+    assert.ok(main.globalArgs.checkerPaths.includes(checkerPath));
+    assert.equal(main.instance.checkersByPath.has(checkerPath), true);
     current.dispose();
   });
 
   it("consumes a dictionary failure from a selection the user already cleared", async () => {
     const result = check();
-    const assertion = expectAsync(result).toBeResolved();
+    const assertion = assert.doesNotReject(result);
     await lumine.commands.dispatch(
       lumine.workspace.getElement(),
       "spell-check:clear-checked-selection",
     );
     rejections[0](new Error("Retired dictionary failure"));
     await assertion;
-    expect(main.indie.getMessages()).toEqual([]);
+    assert.deepEqual(main.indie.getMessages(), []);
   });
 
   it("preserves the existing live dictionary error outcome", async () => {
     const result = check();
-    const assertion = expectAsync(result).toBeRejectedWithError("Current dictionary failure");
+    const assertion = assert.rejects(result, { message: "Current dictionary failure" });
     rejections[0](new Error("Current dictionary failure"));
     await assertion;
   });
@@ -237,12 +247,12 @@ describe("Spell Check selection lifetime", () => {
     const middle = lumine.packages.serviceHub.provide("linter.registry", "1.0.0", b);
     const newest = lumine.packages.serviceHub.provide("linter.registry", "1.0.0", a);
     providers.push(first, middle, newest);
-    expect(main.indie).toBe(aDelegates.at(-1));
+    assert.equal(main.indie, aDelegates.at(-1));
     newest.dispose();
-    expect(main.indie).toBe(bDelegates.at(-1));
+    assert.equal(main.indie, bDelegates.at(-1));
     middle.dispose();
-    expect(main.indie).toBe(aDelegates.at(-1));
-    expect(main.indie.subscriptions.disposed).toBe(false);
+    assert.equal(main.indie, aDelegates.at(-1));
+    assert.equal(main.indie.subscriptions.disposed, false);
   });
 
   it("disposes a staged old real Indie delegate without replacing a reentrant current owner", () => {
@@ -257,9 +267,9 @@ describe("Spell Check selection lifetime", () => {
       return retired;
     });
     providers.push(provider);
-    expect(main.indie).toBe(replacement);
-    expect(replacement.subscriptions.disposed).toBe(false);
-    expect(retired.subscriptions.disposed).toBe(true);
+    assert.equal(main.indie, replacement);
+    assert.equal(replacement.subscriptions.disposed, false);
+    assert.equal(retired.subscriptions.disposed, true);
     lease.dispose();
   });
 });

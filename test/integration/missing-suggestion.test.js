@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
 describe("missing dictionary suggestions", () => {
@@ -16,8 +18,8 @@ describe("missing dictionary suggestions", () => {
     const checker = new LocaleChecker("xx-MISSING", [], false, false);
     checker.checkDefaultPaths = false;
     checker.checkDictionaryPath = false;
-    expect(checker.suggest({}, "word")).toEqual([]);
-    expect(checker.isEnabled()).toBe(false);
+    assert.deepEqual(checker.suggest({}, "word"), []);
+    assert.equal(checker.isEnabled(), false);
   });
 
   it("keeps the actual manager suggestion workflow usable for an unavailable locale", () => {
@@ -32,7 +34,7 @@ describe("missing dictionary suggestions", () => {
     };
     const manager = main.getInstance(args);
     manager.setGlobalArgs(args);
-    expect(manager.suggest({ projectPath: null, relativePath: null }, "word")).toEqual([]);
-    expect(manager.localeCheckers[0].isEnabled()).toBe(false);
+    assert.deepEqual(manager.suggest({ projectPath: null, relativePath: null }, "word"), []);
+    assert.equal(manager.localeCheckers[0].isEnabled(), false);
   });
 });

@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("IPython Markdown spelling defaults", () => {
   let editor, main;
   const wordsIn = (messages) =>
@@ -32,7 +34,7 @@ describe("IPython Markdown spelling defaults", () => {
         "# %% [raw]\nrawmistak\n# %% Code\nlastmistak = 1\n",
     );
 
-    expect(wordsIn(await main.provideLinter().lint(editor))).toEqual([
+    assert.deepEqual(wordsIn(await main.provideLinter().lint(editor)), [
       "headingmistak",
       "prosemistak",
       "boldmistak",
@@ -46,12 +48,12 @@ describe("IPython Markdown spelling defaults", () => {
       "# %% [md]\nmarkermistak\n# %% Code\n%%markdown\nmagicmistak `inlinemistak`\n" +
         "# %% End\npythonmistak = 1\n",
     );
-    expect(wordsIn(await main.provideLinter().lint(editor))).toEqual([
+    assert.deepEqual(wordsIn(await main.provideLinter().lint(editor)), [
       "markermistak",
       "magicmistak",
     ]);
 
     editor.setText(editor.getText().replace("[md]", "[raw]"));
-    expect(wordsIn(await main.provideLinter().lint(editor))).toEqual(["magicmistak"]);
+    assert.deepEqual(wordsIn(await main.provideLinter().lint(editor)), ["magicmistak"]);
   });
 });

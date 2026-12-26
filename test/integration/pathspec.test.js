@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 const os = require("node:os");
 
@@ -10,7 +12,7 @@ describe("spell-check dictionary path specifications", () => {
     lumine.config.set("spell-check.locales", ["en-US"]);
     lumine.config.unset("spell-check.localePaths");
     main = (await lumine.packages.activatePackage("spell-check")).mainModule;
-    pathspec = require("../lib/pathspec");
+    pathspec = require("../../lib/pathspec");
   });
 
   afterEach(async () => {
@@ -27,7 +29,7 @@ describe("spell-check dictionary path specifications", () => {
       "./dictionaries",
       "../dictionaries",
     ]) {
-      expect(pathspec.getPath(spec)).toBe(path.join(process.cwd(), spec));
+      assert.equal(pathspec.getPath(spec), path.join(process.cwd(), spec));
     }
   });
 
@@ -41,7 +43,7 @@ describe("spell-check dictionary path specifications", () => {
       "C:\\dictionaries",
       "C:/dictionaries",
     ]) {
-      expect(pathspec.getPath(spec)).toBe(spec);
+      assert.equal(pathspec.getPath(spec), spec);
     }
   });
 
@@ -56,39 +58,40 @@ describe("spell-check dictionary path specifications", () => {
       ["documents:", path.join(home, "Documents")],
       ["downloads:", path.join(home, "Downloads")],
     ]) {
-      expect(pathspec.getPath(`${prefix}/dictionaries`)).toBe(path.join(root, "dictionaries"));
+      assert.equal(pathspec.getPath(`${prefix}/dictionaries`), path.join(root, "dictionaries"));
     }
-    expect(pathspec.getPath("HOME:/dictionaries")).toBe(path.join(home, "dictionaries"));
-    expect(pathspec.getPath("app-lication:/dictionaries")).toBe(
+    assert.equal(pathspec.getPath("HOME:/dictionaries"), path.join(home, "dictionaries"));
+    assert.equal(
+      pathspec.getPath("app-lication:/dictionaries"),
       path.join(path.dirname(process.execPath), "dictionaries"),
     );
   });
 
   it("retains unknown pseudo-drives and drive-relative Windows paths", () => {
     for (const spec of ["unknown:dictionary", "other-drive:/dictionaries", "C:dictionaries"]) {
-      expect(pathspec.getPath(spec)).toBe(spec);
+      assert.equal(pathspec.getPath(spec), spec);
     }
   });
 
   it("still rejects project-scoped paths in global dictionary specifications", () => {
-    expect(() => pathspec.getPath("project:dictionaries")).toThrowError(
-      "Cannot use `project:` paths with global path specifications",
-    );
+    assert.throws(() => pathspec.getPath("project:dictionaries"), {
+      message: "Cannot use `project:` paths with global path specifications",
+    });
   });
 
   it("loads a real dictionary through the current package's relative localePaths setting", async () => {
     const spellchecker = require("@lumine-code/native-spelling");
     const relative = path.relative(process.cwd(), spellchecker.getDictionaryPath());
-    expect(path.isAbsolute(relative)).toBe(false);
+    assert.equal(path.isAbsolute(relative), false);
     lumine.config.set("spell-check.localePaths", [relative]);
     const manager = main.getInstance(main.globalArgs);
     manager.init();
     const checker = manager.localeCheckers[0];
-    expect(checker.paths).toEqual([relative]);
+    assert.deepEqual(checker.paths, [relative]);
     const result = await checker.check({}, "correct thiss word");
-    expect(checker.source).toBe(path.join(process.cwd(), relative));
-    expect(result.incorrect).toHaveSize(1);
-    expect(checker.suggest({}, "thiss")).toContain("this");
+    assert.equal(checker.source, path.join(process.cwd(), relative));
+    assert.equal(result.incorrect.length, 1);
+    assert.ok(checker.suggest({}, "thiss").includes("this"));
   });
 
   it("continues to the packaged dictionary after a missing relative search directory", async () => {
@@ -100,7 +103,7 @@ describe("spell-check dictionary path specifications", () => {
     // Select the packaged fallback explicitly for this fixture.
     checker.checkDefaultPaths = false;
     const result = await checker.check({}, "correct thiss word");
-    expect(checker.source).toBe("packaged");
-    expect(result.incorrect).toHaveSize(1);
+    assert.equal(checker.source, "packaged");
+    assert.equal(result.incorrect.length, 1);
   });
 });

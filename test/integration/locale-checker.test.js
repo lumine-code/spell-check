@@ -1,16 +1,18 @@
+const { describe, it, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
 const spellchecker = require("@lumine-code/native-spelling");
-const LocaleChecker = require("../lib/locale-checker");
-const KnownWordsChecker = require("../lib/known-words-checker");
-const env = require("../lib/checker-env");
+const LocaleChecker = require("../../lib/locale-checker");
+const KnownWordsChecker = require("../../lib/known-words-checker");
+const env = require("../../lib/checker-env");
 
 describe("spell checkers", () => {
   it("loads the bundled English dictionary and returns corrections", async () => {
     const checker = new LocaleChecker("en-US", [], false, false);
     const result = await checker.check({}, "correct thiss word");
 
-    expect(checker.isEnabled()).toBe(true);
-    expect(result.incorrect.length).toBe(1);
-    expect(checker.suggest({}, "thiss")).toContain("this");
+    assert.equal(checker.isEnabled(), true);
+    assert.equal(result.incorrect.length, 1);
+    assert.ok(checker.suggest({}, "thiss").includes("this"));
   });
 
   describe("when a locale is served by both Hunspell and the system", () => {
@@ -53,41 +55,41 @@ describe("spell checkers", () => {
 
     let built;
 
-    it("takes the packaged dictionary and never builds the system checker", () => {
-      spyOn(env, "isWindows").and.returnValue(true);
+    it("takes the packaged dictionary and never builds the system checker", (t) => {
+      t.mock.method(env, "isWindows", () => true);
       const checker = new LocaleChecker("pl-PL", [], false, false);
 
       checker.deferredInit();
 
       // The system service answers the same but costs about 13ms per kilobyte
       // against Hunspell's 0.05ms, so it has to come last.
-      expect(checker.source).toBe("packaged");
-      expect(built.length).toBe(1);
-      expect(built[0].searchedPaths).not.toContain("C:\\");
+      assert.equal(checker.source, "packaged");
+      assert.equal(built.length, 1);
+      assert.ok(!built[0].searchedPaths.includes("C:\\"));
     });
 
-    it("falls back to the system service when no dictionary is installed", () => {
-      spyOn(env, "isWindows").and.returnValue(true);
-      spyOn(spellchecker, "getDictionaryPath").and.returnValue("/no/such/place");
+    it("falls back to the system service when no dictionary is installed", (t) => {
+      t.mock.method(env, "isWindows", () => true);
+      t.mock.method(spellchecker, "getDictionaryPath", () => "/no/such/place");
       const checker = new LocaleChecker("pl-PL", [], false, false);
 
       checker.deferredInit();
 
       // Slow checking still beats none for a language nobody ships a
       // dictionary for.
-      expect(checker.source).toBe("system");
-      expect(checker.isEnabled()).toBe(true);
+      assert.equal(checker.source, "system");
+      assert.equal(checker.isEnabled(), true);
     });
 
-    it("refuses a large buffer on the system service instead of wedging the queue", async () => {
+    it("refuses a large buffer on the system service instead of wedging the queue", async (t) => {
       // The service costs about 13ms per kilobyte however the text is divided,
       // so a megabyte is half a minute of checking that the consumer's timeout
       // then throws away. Refusal means "no answer", not "no misspellings".
-      spyOn(env, "isWindows").and.returnValue(true);
-      spyOn(spellchecker, "getDictionaryPath").and.returnValue("/no/such/place");
+      t.mock.method(env, "isWindows", () => true);
+      t.mock.method(spellchecker, "getDictionaryPath", () => "/no/such/place");
       const checker = new LocaleChecker("pl-PL", [], false, false);
       checker.deferredInit();
-      expect(checker.source).toBe("system");
+      assert.equal(checker.source, "system");
       const checked = [];
       checker.spellchecker.checkSpellingAsync = (text) => {
         checked.push(text.length);
@@ -96,13 +98,13 @@ describe("spell checkers", () => {
 
       const result = await checker.check({}, "x".repeat(1024 * 1024));
 
-      expect(result.incorrect).toBeUndefined();
-      expect(result.status).toContain("pl-PL");
-      expect(checked).toEqual([]);
+      assert.equal(result.incorrect, undefined);
+      assert.ok(result.status.includes("pl-PL"));
+      assert.deepEqual(checked, []);
 
       // A buffer within the limit is still checked.
       await checker.check({}, "small enough");
-      expect(checked).toEqual(["small enough".length]);
+      assert.deepEqual(checked, ["small enough".length]);
     });
   });
 
@@ -111,9 +113,9 @@ describe("spell checkers", () => {
     // against 52ms through Hunspell, for identical results — it cannot be used
     // the way this package checks, which is a buffer at a time.
     if (env.isWindows()) {
-      expect(env.isSystemSupported()).toBe(false);
+      assert.equal(env.isSystemSupported(), false);
     } else {
-      expect(env.isSystemSupported()).toBe(env.isDarwin());
+      assert.equal(env.isSystemSupported(), env.isDarwin());
     }
   });
 
@@ -122,7 +124,7 @@ describe("spell checkers", () => {
     const result = checker.check({}, "lumine LUMINE API api");
     const words = result.correct.map(({ start, end }) => "lumine LUMINE API api".slice(start, end));
 
-    expect(words).toEqual(["lumine", "LUMINE", "API"]);
+    assert.deepEqual(words, ["lumine", "LUMINE", "API"]);
   });
 
   it("adds known words without mutating the configuration value in place", () => {
@@ -130,6 +132,6 @@ describe("spell checkers", () => {
     const checker = new KnownWordsChecker(["first"]);
     checker.add({}, { word: "second" });
 
-    expect(lumine.config.get("spell-check.knownWords")).toEqual(["first", "second"]);
+    assert.deepEqual(lumine.config.get("spell-check.knownWords"), ["first", "second"]);
   });
 });

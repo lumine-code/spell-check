@@ -1,22 +1,29 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Reset locale configuration", () => {
+  let mocks;
   let main, manager;
 
   function useSystemLocale(environment, language) {
     const detect = manager.detectLocale.bind(manager);
-    spyOn(manager, "detectLocale").and.callFake(() => detect(environment, language));
+    mocks.method(manager, "detectLocale", () => detect(environment, language));
   }
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
+    mocks = t.mock;
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
+      t.mock.method(lumine.shell, method, () => Promise.resolve());
+    t.mock.method(lumine.application, "openWindow", () => Promise.resolve());
     lumine.config.set("spell-check.useSystem", false);
     lumine.config.set("spell-check.useLocales", true);
     lumine.config.set("spell-check.locales", ["en-US"]);
     main = (await lumine.packages.activatePackage("spell-check")).mainModule;
     manager = main.getInstance(main.globalArgs);
     manager.init();
-    expect(manager.localeCheckers.map((checker) => checker.locale)).toEqual(["en-US"]);
+    assert.deepEqual(
+      manager.localeCheckers.map((checker) => checker.locale),
+      ["en-US"],
+    );
   });
 
   afterEach(async () => {
@@ -33,20 +40,23 @@ describe("Reset locale configuration", () => {
     useSystemLocale({ LANG: "en_GB.UTF-8" }, "fr-FR");
     lumine.config.set("spell-check.locales", []);
     manager.init();
-    expect(manager.locales).toEqual(["en_GB"]);
-    expect(manager.localeCheckers.map((checker) => checker.locale)).toEqual(["en_GB"]);
+    assert.deepEqual(manager.locales, ["en_GB"]);
+    assert.deepEqual(
+      manager.localeCheckers.map((checker) => checker.locale),
+      ["en_GB"],
+    );
   });
 
   it("uses the editor language when the process requests the C locale", () => {
     useSystemLocale({ LANG: "C.UTF-8", LC_ALL: "C.UTF-8" }, "en-GB");
     lumine.config.set("spell-check.locales", []);
     manager.init();
-    expect(manager.locales).toEqual(["en-GB"]);
-    expect(manager.localeCheckers[0].inferredLocale).toBeTrue();
+    assert.deepEqual(manager.locales, ["en-GB"]);
+    assert.equal(manager.localeCheckers[0].inferredLocale, true);
     manager.reloadLocales();
     manager.init();
-    expect(manager.localeCheckers[0].locale).toBe("en-GB");
-    expect(manager.localeCheckers[0].inferredLocale).toBeTrue();
+    assert.equal(manager.localeCheckers[0].locale, "en-GB");
+    assert.equal(manager.localeCheckers[0].inferredLocale, true);
   });
 
   it("skips neutral and malformed locales without losing script or region information", () => {
@@ -60,30 +70,30 @@ describe("Reset locale configuration", () => {
       "not-a-locale",
       "",
     ]) {
-      expect(manager.detectLocale({ LANG }, "zh-Hant-TW")).withContext(LANG).toBe("zh-Hant-TW");
+      assert.equal(manager.detectLocale({ LANG }, "zh-Hant-TW"), "zh-Hant-TW", LANG);
     }
-    expect(manager.detectLocale({ LC_ALL: "pl_PL.UTF-8", LANG: "fr_FR" }, "de-DE")).toBe("pl_PL");
-    expect(manager.detectLocale({ LC_ALL: "C", LANG: "de_DE@euro" }, "en-GB")).toBe("de_DE");
+    assert.equal(manager.detectLocale({ LC_ALL: "pl_PL.UTF-8", LANG: "fr_FR" }, "de-DE"), "pl_PL");
+    assert.equal(manager.detectLocale({ LC_ALL: "C", LANG: "de_DE@euro" }, "en-GB"), "de_DE");
   });
 
-  it("keeps explicitly selected dictionaries and reports a genuine loading failure", () => {
-    const detect = spyOn(manager, "detectLocale");
-    const warning = spyOn(lumine.notifications, "addWarning");
+  it("keeps explicitly selected dictionaries and reports a genuine loading failure", (t) => {
+    const detect = t.mock.method(manager, "detectLocale", () => {});
+    const warning = t.mock.method(lumine.notifications, "addWarning", () => {});
     const previous = lumine.config.get("spell-check.noticesMode");
     try {
       lumine.config.set("spell-check.noticesMode", "popup");
       lumine.config.set("spell-check.locales", ["missing-dictionary"]);
       manager.init();
       const checker = manager.localeCheckers[0];
-      expect(detect).not.toHaveBeenCalled();
-      expect(checker.locale).toBe("missing-dictionary");
-      expect(checker.inferredLocale).toBeFalse();
+      assert.equal(detect.mock.callCount(), 0);
+      assert.equal(checker.locale, "missing-dictionary");
+      assert.equal(checker.inferredLocale, false);
       checker.checkDefaultPaths = false;
       checker.checkDictionaryPath = false;
-      spyOn(require("../lib/checker-env"), "isWindows").and.returnValue(false);
+      t.mock.method(require("../../lib/checker-env"), "isWindows", () => false);
       checker.deferredInit();
-      expect(warning).toHaveBeenCalledTimes(1);
-      expect(warning.calls.first().args[0]).toContain("missing-dictionary");
+      assert.equal(warning.mock.callCount(), 1);
+      assert.ok(warning.mock.calls.at(0).arguments[0].includes("missing-dictionary"));
     } finally {
       lumine.config.set("spell-check.noticesMode", previous);
     }
@@ -100,8 +110,8 @@ describe("Reset locale configuration", () => {
     const checkers = manager.localeCheckers;
     lumine.config.set("spell-check.knownWords", ["OwnedWord"]);
     manager.init();
-    expect(manager.localeCheckers).toBe(checkers);
-    expect(manager.locales).toEqual(["en_GB"]);
+    assert.equal(manager.localeCheckers, checkers);
+    assert.deepEqual(manager.locales, ["en_GB"]);
     lumine.config.unset("spell-check.knownWords");
   });
 });

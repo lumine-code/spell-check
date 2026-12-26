@@ -1,5 +1,7 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
-const queue = require("../lib/spell-check-queue");
+const queue = require("../../lib/spell-check-queue");
 
 // A manager whose checks finish when the spec says so.
 function deferredManager() {
@@ -35,7 +37,7 @@ describe("lib/spell-check-queue", () => {
     const copy = editor.copy();
     lumine.workspace.paneForItem(editor).splitRight({ items: [copy], activate: false });
     editors.push(copy);
-    expect(copy.getBuffer()).toBe(editor.getBuffer());
+    assert.equal(copy.getBuffer(), editor.getBuffer());
     return copy;
   };
 
@@ -53,48 +55,50 @@ describe("lib/spell-check-queue", () => {
   it("answers an empty buffer without queueing anything", async () => {
     const editor = await editorWith("");
 
-    expect(await queue.check(manager, editor)).toEqual([]);
-    expect(manager.pending.length).toBe(0);
+    assert.deepEqual(await queue.check(manager, editor), []);
+    assert.equal(manager.pending.length, 0);
   });
 
-  it("rejects oversized requests before materializing their source", async () => {
+  it("rejects oversized requests before materializing their source", async (t) => {
     const editor = await editorWith("word".repeat(8192));
     const buffer = editor.getBuffer();
     let source = buffer.getTextSnapshot();
     while (source.canMaterialize()) source = source.replace(source.length, source.length, source);
-    spyOn(buffer, "getTextSnapshot").and.returnValue(source);
-    const read = spyOn(buffer, "getText").and.throwError("Whole-buffer read");
+    t.mock.method(buffer, "getTextSnapshot", () => source);
+    const read = t.mock.method(buffer, "getText", () => {
+      throw new Error("Whole-buffer read");
+    });
     try {
-      await expectAsync(queue.check(manager, editor)).toBeRejectedWith(
-        jasmine.objectContaining({ code: "ERR_SPELL_CHECK_LIMIT" }),
-      );
-      expect(read).not.toHaveBeenCalled();
-      expect(manager.pending.length).toBe(0);
+      await assert.rejects(queue.check(manager, editor), { code: "ERR_SPELL_CHECK_LIMIT" });
+      assert.equal(read.mock.callCount(), 0);
+      assert.equal(manager.pending.length, 0);
     } finally {
-      read.and.callThrough();
+      read.mock.restore();
     }
   });
 
-  it("keeps queued sources immutable and skips obsolete ones before reading", async () => {
+  it("keeps queued sources immutable and skips obsolete ones before reading", async (t) => {
     const first = await editorWith("blocking");
     const second = await editorWith("queued");
     const blocked = queue.check(manager, first);
     const pending = queue.check(manager, second);
     const source = queue.queue[0].source;
-    expect(source.toString()).toBe("queued");
-    const read = jasmine.createSpy("queued source read").and.throwError("Queued source read");
+    assert.equal(source.toString(), "queued");
+    const read = t.mock.fn(() => {
+      throw new Error("Queued source read");
+    });
     queue.queue[0].source = { toString: read };
     second.setText("changed");
     manager.settleFirst();
     await blocked;
-    expect(await pending).toBeNull();
-    expect(read).not.toHaveBeenCalled();
-    expect(manager.pending.length).toBe(0);
+    assert.equal(await pending, null);
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(manager.pending.length, 0);
   });
 
   it("releases the queue after a synchronous provider failure", async () => {
     const editor = await editorWith("word");
-    await expectAsync(
+    await assert.rejects(
       queue.check(
         {
           check() {
@@ -103,11 +107,12 @@ describe("lib/spell-check-queue", () => {
         },
         editor,
       ),
-    ).toBeRejectedWithError("provider failed");
+      { message: "provider failed" },
+    );
     const pending = queue.check(manager, editor);
-    expect(manager.pending.length).toBe(1);
+    assert.equal(manager.pending.length, 1);
     manager.settleFirst();
-    expect(await pending).toEqual([]);
+    assert.deepEqual(await pending, []);
   });
 
   it("reports oversized diagnostic sets instead of returning a partial success", async () => {
@@ -119,18 +124,16 @@ describe("lib/spell-check-queue", () => {
         [0, 1],
       ]),
     );
-    await expectAsync(pending).toBeRejectedWith(
-      jasmine.objectContaining({ code: "ERR_SPELL_CHECK_LIMIT" }),
-    );
+    await assert.rejects(pending, { code: "ERR_SPELL_CHECK_LIMIT" });
   });
 
-  it("clears stale diagnostics once on budget refusal and resumes on a smaller request", async () => {
+  it("clears stale diagnostics once on budget refusal and resumes on a smaller request", async (t) => {
     const editor = await editorWith("word");
-    const EditorChecker = require("../lib/editor-checker");
+    const EditorChecker = require("../../lib/editor-checker");
     const checker = new EditorChecker(editor, manager);
-    spyOn(checker, "spellCheckCurrentGrammar").and.returnValue(true);
-    spyOn(checker, "getSpellCheckScopesForCurrentGrammar").and.returnValue(true);
-    const warning = spyOn(lumine.notifications, "addWarning").and.callThrough();
+    t.mock.method(checker, "spellCheckCurrentGrammar", () => true);
+    t.mock.method(checker, "getSpellCheckScopesForCurrentGrammar", () => true);
+    const warning = t.mock.method(lumine.notifications, "addWarning");
     checker.messages = [{ excerpt: "old" }];
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -141,14 +144,14 @@ describe("lib/spell-check-queue", () => {
             [0, 1],
           ]),
         );
-        expect(await pending).toEqual([]);
+        assert.deepEqual(await pending, []);
       }
-      expect(checker.messages).toEqual([]);
-      expect(warning.calls.count()).toBe(1);
+      assert.deepEqual(checker.messages, []);
+      assert.equal(warning.mock.callCount(), 1);
       const pending = checker.lint();
       manager.settleFirst();
-      expect(await pending).toEqual([]);
-      expect(checker.limitNotification).toBeNull();
+      assert.deepEqual(await pending, []);
+      assert.equal(checker.limitNotification, null);
     } finally {
       checker.destroy();
     }
@@ -162,16 +165,22 @@ describe("lib/spell-check-queue", () => {
     const secondDone = queue.check(manager, second);
 
     // Only one check has been handed to the manager; the other waits its turn.
-    expect(manager.pending.map((job) => job.text)).toEqual(["alpha"]);
+    assert.deepEqual(
+      manager.pending.map((job) => job.text),
+      ["alpha"],
+    );
 
     manager.settleFirst();
     await firstDone;
 
-    expect(manager.pending.map((job) => job.text)).toEqual(["bravo"]);
+    assert.deepEqual(
+      manager.pending.map((job) => job.text),
+      ["bravo"],
+    );
 
     manager.settleFirst();
     await secondDone;
-    expect(queue.queue.length).toBe(0);
+    assert.equal(queue.queue.length, 0);
   });
 
   it("runs one pending job for both views and gives it the active subscriber's priority", async () => {
@@ -181,16 +190,19 @@ describe("lib/spell-check-queue", () => {
     const unrelated = await editorWith("unrelated");
     lumine.workspace.paneForItem(other).activateItem(other);
     lumine.workspace.paneForItem(other).activate();
-    expect(lumine.workspace.getActiveTextEditor()).toBe(other);
+    assert.equal(lumine.workspace.getActiveTextEditor(), other);
 
     const blocked = queue.check(manager, blocker);
     const first = queue.check(manager, editor);
     const second = queue.check(manager, other);
     const background = queue.check(manager, unrelated);
-    expect(queue.queue.length).toBe(2);
+    assert.equal(queue.queue.length, 2);
     manager.settleFirst();
     await blocked;
-    expect(manager.pending.map(({ text }) => text)).toEqual(["shared"]);
+    assert.deepEqual(
+      manager.pending.map(({ text }) => text),
+      ["shared"],
+    );
 
     const ranges = [
       [
@@ -199,27 +211,33 @@ describe("lib/spell-check-queue", () => {
       ],
     ];
     manager.settleFirst(ranges);
-    expect(await Promise.all([first, second])).toEqual([ranges, ranges]);
-    expect(manager.pending.map(({ text }) => text)).toEqual(["unrelated"]);
+    assert.deepEqual(await Promise.all([first, second]), [ranges, ranges]);
+    assert.deepEqual(
+      manager.pending.map(({ text }) => text),
+      ["unrelated"],
+    );
     manager.settleFirst();
     await background;
   });
 
-  it("retires aborted and destroyed subscribers while the other split still waits", async () => {
+  it("retires aborted and destroyed subscribers while the other split still waits", async (t) => {
     const editor = await editorWith("shared");
     const closing = split(editor);
     const remaining = split(editor);
     const controller = new AbortController();
-    const addAbort = spyOn(controller.signal, "addEventListener").and.callThrough();
-    const removeAbort = spyOn(controller.signal, "removeEventListener").and.callThrough();
+    const addAbort = t.mock.method(controller.signal, "addEventListener");
+    const removeAbort = t.mock.method(controller.signal, "removeEventListener");
     const aborted = queue.check(manager, editor, { signal: controller.signal });
     const closed = queue.check(manager, closing);
     const survivor = queue.check(manager, remaining);
 
     controller.abort();
     closing.destroy();
-    expect(await Promise.all([aborted, closed])).toEqual([null, null]);
-    expect(removeAbort).toHaveBeenCalledOnceWith("abort", addAbort.calls.mostRecent().args[1]);
+    assert.deepEqual(await Promise.all([aborted, closed]), [null, null]);
+    assert.deepEqual(
+      removeAbort.mock.calls.map((call) => call.arguments),
+      [["abort", addAbort.mock.calls.at(-1).arguments[1]]],
+    );
 
     const ranges = [
       [
@@ -228,9 +246,9 @@ describe("lib/spell-check-queue", () => {
       ],
     ];
     manager.settleFirst(ranges);
-    expect(await survivor).toEqual(ranges);
-    expect(manager.pending.length).toBe(0);
-    expect(queue.queue.length).toBe(0);
+    assert.deepEqual(await survivor, ranges);
+    assert.equal(manager.pending.length, 0);
+    assert.equal(queue.queue.length, 0);
   });
 
   it("keeps revisions separate even when an edit restores the original text", async () => {
@@ -241,10 +259,13 @@ describe("lib/spell-check-queue", () => {
     editor.setText("shared");
     const fresh = queue.check(manager, other);
     manager.settleFirst();
-    expect(await stale).toBeNull();
-    expect(manager.pending.map(({ text }) => text)).toEqual(["shared"]);
+    assert.equal(await stale, null);
+    assert.deepEqual(
+      manager.pending.map(({ text }) => text),
+      ["shared"],
+    );
     manager.settleFirst();
-    expect(await fresh).toEqual([]);
+    assert.deepEqual(await fresh, []);
   });
 
   it("uses a replacement manager and supersedes only the requesting view", async () => {
@@ -254,8 +275,8 @@ describe("lib/spell-check-queue", () => {
     const superseded = queue.check(manager, editor);
     const original = queue.check(manager, other);
     const updated = queue.check(replacement, editor);
-    expect(await superseded).toBeNull();
-    expect(replacement.pending.length).toBe(0);
+    assert.equal(await superseded, null);
+    assert.equal(replacement.pending.length, 0);
 
     const ranges = [
       [
@@ -264,10 +285,13 @@ describe("lib/spell-check-queue", () => {
       ],
     ];
     manager.settleFirst(ranges);
-    expect(await original).toEqual(ranges);
-    expect(replacement.pending.map(({ text }) => text)).toEqual(["shared"]);
+    assert.deepEqual(await original, ranges);
+    assert.deepEqual(
+      replacement.pending.map(({ text }) => text),
+      ["shared"],
+    );
     replacement.settleFirst();
-    expect(await updated).toEqual([]);
+    assert.deepEqual(await updated, []);
   });
 
   it("keeps file paths and their project-relative arguments current", async () => {
@@ -279,16 +303,16 @@ describe("lib/spell-check-queue", () => {
     buffer.setPath(originalPath);
     const revision = buffer.getTextRevision();
     const stale = queue.check(manager, editor);
-    expect(manager.pending[0].args.relativePath).toBe(originalPath);
+    assert.equal(manager.pending[0].args.relativePath, originalPath);
 
     buffer.setPath(updatedPath);
-    expect(buffer.getTextRevision()).toBe(revision);
+    assert.equal(buffer.getTextRevision(), revision);
     const fresh = queue.check(manager, other);
     manager.settleFirst();
-    expect(await stale).toBeNull();
-    expect(manager.pending[0].args.relativePath).toBe(updatedPath);
+    assert.equal(await stale, null);
+    assert.equal(manager.pending[0].args.relativePath, updatedPath);
     manager.settleFirst();
-    expect(await fresh).toEqual([]);
+    assert.deepEqual(await fresh, []);
   });
 
   it("shares a whole-buffer selection with lint when their text is identical", async () => {
@@ -296,10 +320,10 @@ describe("lib/spell-check-queue", () => {
     const other = split(editor);
     const lint = queue.check(manager, editor);
     const selected = queue.check(manager, other, { kind: "selection", text: "shared" });
-    expect(queue.queue.length).toBe(0);
+    assert.equal(queue.queue.length, 0);
     manager.settleFirst();
-    expect(await Promise.all([lint, selected])).toEqual([[], []]);
-    expect(manager.pending.length).toBe(0);
+    assert.deepEqual(await Promise.all([lint, selected]), [[], []]);
+    assert.equal(manager.pending.length, 0);
   });
 
   it("rejects all live subscribers on failure and checks the same input again later", async () => {
@@ -310,22 +334,18 @@ describe("lib/spell-check-queue", () => {
       kind: "selection",
       signal: controller.signal,
     });
-    const first = expectAsync(queue.check(manager, editor)).toBeRejectedWithError(
-      "provider failed",
-    );
-    const second = expectAsync(queue.check(manager, other)).toBeRejectedWithError(
-      "provider failed",
-    );
+    const first = assert.rejects(queue.check(manager, editor), { message: "provider failed" });
+    const second = assert.rejects(queue.check(manager, other), { message: "provider failed" });
     controller.abort();
-    expect(await cancelled).toBeNull();
-    expect(queue.queue.length).toBe(0);
+    assert.equal(await cancelled, null);
+    assert.equal(queue.queue.length, 0);
     manager.pending.shift().reject(new Error("provider failed"));
     await Promise.all([first, second]);
 
     const retry = queue.check(manager, other);
-    expect(manager.pending.length).toBe(1);
+    assert.equal(manager.pending.length, 1);
     manager.settleFirst();
-    expect(await retry).toEqual([]);
+    assert.deepEqual(await retry, []);
   });
 
   it("clears every subscriber and keeps the slot occupied until the old check settles", async () => {
@@ -335,16 +355,19 @@ describe("lib/spell-check-queue", () => {
     const joined = queue.check(manager, other);
     const queued = queue.check(manager, other, { text: "other", kind: "selection" });
     queue.clear();
-    expect(await Promise.all([running, joined, queued])).toEqual([null, null, null]);
-    expect(queue.queue.length).toBe(0);
+    assert.deepEqual(await Promise.all([running, joined, queued]), [null, null, null]);
+    assert.equal(queue.queue.length, 0);
 
     const fresh = queue.check(manager, editor);
-    expect(manager.pending.length).toBe(1);
+    assert.equal(manager.pending.length, 1);
     manager.pending.shift().reject(new Error("retired provider failed"));
     await flushMicrotasks();
-    expect(manager.pending.map(({ text }) => text)).toEqual(["shared"]);
+    assert.deepEqual(
+      manager.pending.map(({ text }) => text),
+      ["shared"],
+    );
     manager.settleFirst();
-    expect(await fresh).toEqual([]);
+    assert.deepEqual(await fresh, []);
   });
 
   it("takes the active editor out of the queue ahead of the rest", async () => {
@@ -357,13 +380,19 @@ describe("lib/spell-check-queue", () => {
     const backgroundDone = queue.check(manager, background);
     const activeDone = queue.check(manager, active);
 
-    expect(manager.pending.map((job) => job.text)).toEqual(["blocking"]);
+    assert.deepEqual(
+      manager.pending.map((job) => job.text),
+      ["blocking"],
+    );
 
     manager.settleFirst();
     await blocked;
 
     // The active editor jumps the queue even though it asked last.
-    expect(manager.pending.map((job) => job.text)).toEqual(["active buffer"]);
+    assert.deepEqual(
+      manager.pending.map((job) => job.text),
+      ["active buffer"],
+    );
 
     manager.settleFirst();
     await activeDone;
@@ -383,7 +412,10 @@ describe("lib/spell-check-queue", () => {
     manager.settleFirst();
     await blocked;
 
-    expect(manager.pending.map((job) => job.text)).toEqual(["second"]);
+    assert.deepEqual(
+      manager.pending.map((job) => job.text),
+      ["second"],
+    );
 
     manager.settleFirst([
       [
@@ -394,8 +426,8 @@ describe("lib/spell-check-queue", () => {
 
     // Null leaves the linter's previous messages alone; an empty array would
     // clear them, which is not what a superseded request means.
-    expect(await stale).toBeNull();
-    expect((await fresh).length).toBe(1);
+    assert.equal(await stale, null);
+    assert.equal((await fresh).length, 1);
   });
 
   it("answers null once the editor has gone away", async () => {
@@ -410,7 +442,7 @@ describe("lib/spell-check-queue", () => {
       ],
     ]);
 
-    expect(await done).toBeNull();
+    assert.equal(await done, null);
   });
 
   it("drops queued requests when an editor is cancelled", async () => {
@@ -422,8 +454,8 @@ describe("lib/spell-check-queue", () => {
 
     queue.cancel(editor);
 
-    expect(queue.queue.length).toBe(0);
-    expect(await abandoned).toBeNull();
+    assert.equal(queue.queue.length, 0);
+    assert.equal(await abandoned, null);
 
     manager.settleFirst();
     await blocked;
@@ -438,9 +470,9 @@ describe("lib/spell-check-queue", () => {
     const rejected = queue.check(manager, failing);
     const next = queue.check(manager, following);
 
-    await expectAsync(rejected).toBeRejectedWithError("boom");
+    await assert.rejects(rejected, { message: "boom" });
 
-    expect(await next).toEqual([]);
-    expect(queue.queue.length).toBe(0);
+    assert.deepEqual(await next, []);
+    assert.equal(queue.queue.length, 0);
   });
 });
