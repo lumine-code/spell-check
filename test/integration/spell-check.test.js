@@ -496,11 +496,7 @@ describe("spell-check", () => {
       await checkSpelling();
 
       assert.deepEqual(published, [[]]);
-      assert.ok(
-        lumine.notifications.addInfo.mock.calls.some((call) =>
-          require("node:util").isDeepStrictEqual(call.arguments, ["No misspellings in the file."]),
-        ),
-      );
+      globalThis.assertCalledWith(lumine.notifications.addInfo, "No misspellings in the file.");
     });
 
     it("says so when the selection has no misspellings", async (t) => {
@@ -514,12 +510,9 @@ describe("spell-check", () => {
       await checkSpelling();
 
       assert.deepEqual(published[0], []);
-      assert.ok(
-        lumine.notifications.addInfo.mock.calls.some((call) =>
-          require("node:util").isDeepStrictEqual(call.arguments, [
-            "No misspellings in the selection.",
-          ]),
-        ),
+      globalThis.assertCalledWith(
+        lumine.notifications.addInfo,
+        "No misspellings in the selection.",
       );
     });
 
@@ -634,7 +627,7 @@ describe("spell-check", () => {
       ]);
       assert.equal(check.mock.callCount(), 2);
       assert.deepEqual(
-        check.mock.calls.map((call) => call.arguments).map(([, checkedText]) => checkedText),
+        globalThis.callArgs(check).map(([, checkedText]) => checkedText),
         [text, "documnet"],
       );
     });
@@ -856,11 +849,7 @@ describe("spell-check", () => {
       const whenGrammarSettled = t.mock.method(editor, "whenGrammarSettled");
 
       assert.deepEqual(wordsIn(await lint()), ["prosemistak"]);
-      assert.ok(
-        whenGrammarSettled.mock.calls.some((call) =>
-          require("node:util").isDeepStrictEqual(call.arguments, [{ signal: undefined }]),
-        ),
-      );
+      globalThis.assertCalledWith(whenGrammarSettled, { signal: undefined });
     });
 
     // The linter lints an editor as it opens, before it is attached to
@@ -959,11 +948,7 @@ describe("spell-check", () => {
       controller.abort();
 
       assert.equal(await pending, null);
-      assert.ok(
-        whenGrammarSettled.mock.calls.some((call) =>
-          require("node:util").isDeepStrictEqual(call.arguments, [{ signal: controller.signal }]),
-        ),
-      );
+      globalThis.assertCalledWith(whenGrammarSettled, { signal: controller.signal });
     });
 
     it("returns null when the waiter reports a parse error", async (t) => {

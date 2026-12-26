@@ -110,20 +110,14 @@ describe("Spell Check selection lifetime", () => {
     const [first] = editor.getSelectedBufferRanges();
     const read = t.mock.method(editor.getBuffer(), "getTextInRange");
     const result = check();
-    assert.deepEqual(
-      read.mock.calls.map((call) => call.arguments),
-      [[first]],
-    );
+    assert.deepEqual(globalThis.callArgs(read), [[first]]);
     await lumine.commands.dispatch(
       lumine.workspace.getElement(),
       "spell-check:clear-checked-selection",
     );
     complete();
     await result;
-    assert.deepEqual(
-      read.mock.calls.map((call) => call.arguments),
-      [[first]],
-    );
+    assert.deepEqual(globalThis.callArgs(read), [[first]]);
   });
 
   it("retains selection diagnostics during syntax paint and clears them on a source edit", async () => {

@@ -234,10 +234,9 @@ describe("lib/spell-check-queue", () => {
     controller.abort();
     closing.destroy();
     assert.deepEqual(await Promise.all([aborted, closed]), [null, null]);
-    assert.deepEqual(
-      removeAbort.mock.calls.map((call) => call.arguments),
-      [["abort", addAbort.mock.calls.at(-1).arguments[1]]],
-    );
+    assert.deepEqual(globalThis.callArgs(removeAbort), [
+      ["abort", addAbort.mock.calls.at(-1).arguments[1]],
+    ]);
 
     const ranges = [
       [
