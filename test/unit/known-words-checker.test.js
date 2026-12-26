@@ -1,4 +1,6 @@
-const KnownWordsChecker = require("../lib/known-words-checker");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const KnownWordsChecker = require("../../lib/known-words-checker");
 
 // The checker's job is to mark ranges of a buffer as correct, and those ranges
 // have to line up with the ones a dictionary flags. A dictionary splits a
@@ -11,7 +13,7 @@ describe("lib/known-words-checker", () => {
   it("marks a known word standing on its own", () => {
     const text = "SOFiSTiK alone";
 
-    expect(rangesFor(["SOFiSTiK"], text)).toEqual([{ start: 0, end: 8 }]);
+    assert.deepEqual(rangesFor(["SOFiSTiK"], text), [{ start: 0, end: 8 }]);
   });
 
   // The reported case: accepted on its own, still underlined in `to-SOFiSTiK`.
@@ -20,8 +22,11 @@ describe("lib/known-words-checker", () => {
 
     const ranges = rangesFor(["SOFiSTiK"], text);
 
-    expect(ranges.map((range) => textOf(text, range))).toEqual(["SOFiSTiK"]);
-    expect(ranges).toEqual([{ start: 7, end: 15 }]);
+    assert.deepEqual(
+      ranges.map((range) => textOf(text, range)),
+      ["SOFiSTiK"],
+    );
+    assert.deepEqual(ranges, [{ start: 7, end: 15 }]);
   });
 
   it("marks it at either end of the compound", () => {
@@ -29,7 +34,7 @@ describe("lib/known-words-checker", () => {
 
     const ranges = rangesFor(["SOFiSTiK"], text);
 
-    expect(ranges).toEqual([
+    assert.deepEqual(ranges, [
       { start: 0, end: 8 },
       { start: 23, end: 31 },
     ]);
@@ -38,7 +43,7 @@ describe("lib/known-words-checker", () => {
   it("marks it before an apostrophe", () => {
     const text = "SOFiSTiK's export";
 
-    expect(rangesFor(["SOFiSTiK"], text)).toEqual([{ start: 0, end: 8 }]);
+    assert.deepEqual(rangesFor(["SOFiSTiK"], text), [{ start: 0, end: 8 }]);
   });
 
   // A known word may itself be hyphenated, so the whole token is still tried
@@ -46,7 +51,7 @@ describe("lib/known-words-checker", () => {
   it("marks a hyphenated known word as one range", () => {
     const text = "a tree-sitter grammar";
 
-    expect(rangesFor(["tree-sitter"], text)).toEqual([{ start: 2, end: 13 }]);
+    assert.deepEqual(rangesFor(["tree-sitter"], text), [{ start: 2, end: 13 }]);
   });
 
   it("leaves the parts it does not know alone", () => {
@@ -54,13 +59,16 @@ describe("lib/known-words-checker", () => {
 
     const ranges = rangesFor(["SOFiSTiK"], text);
 
-    expect(ranges.map((range) => textOf(text, range))).toEqual(["SOFiSTiK"]);
+    assert.deepEqual(
+      ranges.map((range) => textOf(text, range)),
+      ["SOFiSTiK"],
+    );
   });
 
   it("matches case-insensitively unless the entry is prefixed", () => {
-    expect(rangesFor(["sofistik"], "to-SOFiSTiK").length).toBe(1);
-    expect(rangesFor(["!SOFiSTiK"], "to-sofistik").length).toBe(0);
-    expect(rangesFor(["!SOFiSTiK"], "to-SOFiSTiK").length).toBe(1);
+    assert.equal(rangesFor(["sofistik"], "to-SOFiSTiK").length, 1);
+    assert.equal(rangesFor(["!SOFiSTiK"], "to-sofistik").length, 0);
+    assert.equal(rangesFor(["!SOFiSTiK"], "to-SOFiSTiK").length, 1);
   });
 
   it("reports ranges in ascending order, as the range maths expects", () => {
@@ -69,7 +77,10 @@ describe("lib/known-words-checker", () => {
     const ranges = rangesFor(["SOFiSTiK"], text);
 
     const starts = ranges.map((range) => range.start);
-    expect(starts).toEqual([...starts].sort((a, b) => a - b));
-    expect(ranges.length).toBe(3);
+    assert.deepEqual(
+      starts,
+      [...starts].sort((a, b) => a - b),
+    );
+    assert.equal(ranges.length, 3);
   });
 });
