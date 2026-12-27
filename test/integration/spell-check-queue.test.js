@@ -130,7 +130,8 @@ describe("lib/spell-check-queue", () => {
   it("clears stale diagnostics once on budget refusal and resumes on a smaller request", async (t) => {
     const editor = await editorWith("word");
     const EditorChecker = require("../../lib/editor-checker");
-    const checker = new EditorChecker(editor, manager);
+    const runtime = { manager, queue };
+    const checker = new EditorChecker(editor, () => runtime);
     t.mock.method(checker, "spellCheckCurrentGrammar", () => true);
     t.mock.method(checker, "getSpellCheckScopesForCurrentGrammar", () => true);
     const warning = t.mock.method(lumine.notifications, "addWarning");
