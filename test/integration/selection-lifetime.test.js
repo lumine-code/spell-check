@@ -175,16 +175,20 @@ describe("Spell Check selection lifetime", () => {
     assert.deepEqual(delegate.getMessages(), []);
   });
 
-  it("keeps the current real Indie delegate until the final shared registry edge retires", () => {
+  it("keeps the current real Indie delegate until the final shared registry edge retires", (t) => {
     const api = linterMain.provideLinterRegistry();
     const first = lumine.packages.serviceHub.provide("linter.registry", "1.0.0", api);
     const second = lumine.packages.serviceHub.provide("linter.registry", "1.0.0", api);
     providers.push(first, second);
     const delegate = main.indie;
+    const destroyed = t.mock.fn();
+    delegate.onDidDestroy(destroyed);
     first.dispose();
     assert.equal(main.indie, delegate);
-    assert.equal(delegate.subscriptions.disposed, false);
+    assert.equal(destroyed.mock.callCount(), 0);
     second.dispose();
+    assert.equal(destroyed.mock.callCount(), 1);
+    assert.notEqual(main.indie, delegate);
     assert.notEqual(main.indie, null);
   });
 
@@ -225,15 +229,18 @@ describe("Spell Check selection lifetime", () => {
 
   it("publishes the actual Indie delegate from the latest surviving A-B-A registry edge", () => {
     const api = linterMain.provideLinterRegistry();
+    const destroyed = new Set();
     const aDelegates = [],
       bDelegates = [];
     const a = (options) => {
       const delegate = api(options);
+      delegate.onDidDestroy(() => destroyed.add(delegate));
       aDelegates.push(delegate);
       return delegate;
     };
     const b = (options) => {
       const delegate = api(options);
+      delegate.onDidDestroy(() => destroyed.add(delegate));
       bDelegates.push(delegate);
       return delegate;
     };
@@ -242,28 +249,37 @@ describe("Spell Check selection lifetime", () => {
     const newest = lumine.packages.serviceHub.provide("linter.registry", "1.0.0", a);
     providers.push(first, middle, newest);
     assert.equal(main.indie, aDelegates.at(-1));
+    const newestDelegate = main.indie;
     newest.dispose();
+    assert.equal(destroyed.has(newestDelegate), true);
     assert.equal(main.indie, bDelegates.at(-1));
+    const middleDelegate = main.indie;
     middle.dispose();
+    assert.equal(destroyed.has(middleDelegate), true);
     assert.equal(main.indie, aDelegates.at(-1));
-    assert.equal(main.indie.subscriptions.disposed, false);
+    assert.equal(destroyed.has(main.indie), false);
+    first.dispose();
+    assert.equal(destroyed.size, aDelegates.length + bDelegates.length);
   });
 
   it("disposes a staged old real Indie delegate without replacing a reentrant current owner", () => {
     const api = linterMain.provideLinterRegistry();
+    const destroyed = [];
     let replacement, retired, lease;
     const provider = lumine.packages.serviceHub.provide("linter.registry", "1.0.0", (options) => {
       retired = api(options);
+      retired.onDidDestroy(() => destroyed.push(retired));
       main.deactivate();
       main.activate();
       lease = main.consumeLinterRegistry(api);
       replacement = main.indie;
+      replacement.onDidDestroy(() => destroyed.push(replacement));
       return retired;
     });
     providers.push(provider);
     assert.equal(main.indie, replacement);
-    assert.equal(replacement.subscriptions.disposed, false);
-    assert.equal(retired.subscriptions.disposed, true);
+    assert.deepEqual(destroyed, [retired]);
     lease.dispose();
+    assert.deepEqual(destroyed, [retired, replacement]);
   });
 });
