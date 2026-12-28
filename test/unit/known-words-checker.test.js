@@ -10,6 +10,43 @@ describe("lib/known-words-checker", () => {
   const rangesFor = (words, text) => new KnownWordsChecker(words).check({}, text).correct;
   const textOf = (text, { start, end }) => text.slice(start, end);
 
+  it("offers the add action without scanning for an empty dictionary", (t) => {
+    const checker = new KnownWordsChecker();
+    checker.setAddKnownWords(true);
+    assert.ok(checker.isEnabled());
+    assert.ok(checker.providesAdding());
+    assert.equal(checker.providesSpelling(), false);
+    const lookup = t.mock.method(checker, "isKnown");
+    assert.deepEqual(checker.check({}, "word ".repeat(10000)).correct, []);
+    assert.equal(lookup.mock.callCount(), 0);
+  });
+
+  it("yields during long documents and uses the dictionary captured at the start", async () => {
+    const checker = new KnownWordsChecker(["!API", "naïve", "tree-sitter", "O'CLOCK", "a\u0301"]);
+    const text = "😀 API api .naïve. tree-sitter O'clock a\u0301-z\r\n".repeat(1500);
+    const expected = checker.check({}, text);
+    let done = false;
+    const checking = checker.checkDocument(text).then((value) => {
+      done = true;
+      return value;
+    });
+    checker.setKnownWords(["z"]);
+    await new Promise(setImmediate);
+    assert.equal(done, false);
+    assert.deepEqual(await checking, expected);
+    assert.deepEqual(checker.check({}, "z").correct, [{ start: 0, end: 1 }]);
+  });
+
+  it("keeps the original offsets across a long compound and internal dots", async () => {
+    const checker = new KnownWordsChecker(["known", "end"]);
+    const text = "bad-".repeat(12000) + "known" + ".".repeat(50000) + "end.";
+    const { correct } = await checker.checkDocument(text);
+    assert.deepEqual(correct, [
+      { start: 48000, end: 48005 },
+      { start: 98005, end: 98008 },
+    ]);
+  });
+
   it("marks a known word standing on its own", () => {
     const text = "SOFiSTiK alone";
 

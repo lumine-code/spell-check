@@ -80,6 +80,31 @@ describe("SpellCheckerManager#check", () => {
 
   const check = (text) => manager.check({ projectPath: null, relativePath: "a.txt" }, text);
 
+  it("slices only the built-in known-word pass and preserves the provider contract", async (t) => {
+    const original = manager.knownWordsChecker;
+    const known = new KnownWordsChecker(["SOFiSTiK"]);
+    manager.knownWordsChecker = known;
+    t.after(() => {
+      manager.knownWordsChecker = original;
+    });
+    const scan = t.mock.method(known, "checkDocument");
+    const text = "good ".repeat(2000) + "SOFiSTiK bad";
+    const plugin = fakeChecker("plugin", {
+      incorrect: [...occurrences(text, "SOFiSTiK"), ...occurrences(text, "bad")],
+    });
+    const provider = t.mock.method(plugin, "check");
+    manager.checkers = [known, plugin];
+    assert.deepEqual((await check(text)).misspellings, [
+      [
+        [0, 10009],
+        [0, 10012],
+      ],
+    ]);
+    assert.equal(scan.mock.callCount(), 1);
+    assert.equal(provider.mock.callCount(), 1);
+    assert.equal(provider.mock.calls[0].arguments[1], text);
+  });
+
   it("reports nothing when no checker flags anything", async () => {
     manager.checkers = [fakeChecker("a", { invertIncorrectAsCorrect: true, incorrect: [] })];
 
