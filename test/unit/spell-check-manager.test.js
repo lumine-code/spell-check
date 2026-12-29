@@ -105,6 +105,48 @@ describe("SpellCheckerManager#check", () => {
     assert.equal(provider.mock.calls[0].arguments[1], text);
   });
 
+  it("counts each word in a combined report and preserves UTF-16 columns across newlines", async () => {
+    const text = "ok łódź\t\t𐐀x\r\n \u00a0σs end";
+    const flagged = [{ start: 3, end: text.indexOf(" end") }];
+    manager.checkers = [
+      fakeChecker("many", { invertIncorrectAsCorrect: true, incorrect: flagged }),
+    ];
+    const { misspellings } = await manager.check({ maxResults: 3 }, text);
+    assert.deepEqual(misspellings, [
+      [
+        [0, 3],
+        [0, 7],
+      ],
+      [
+        [0, 9],
+        [0, 12],
+      ],
+      [
+        [1, 2],
+        [1, 4],
+      ],
+    ]);
+    await assert.rejects(manager.check({ maxResults: 2 }, text), { code: "ERR_SPELL_CHECK_LIMIT" });
+  });
+
+  it("stops a long whitespace-separated report as soon as it reaches the configured limit", () => {
+    const text = "bad\t".repeat(12000);
+    const marks = [];
+    assert.throws(() => manager.addMisspellings(marks, 5, [0, text.length], 0, text, 2), {
+      code: "ERR_SPELL_CHECK_LIMIT",
+    });
+    assert.deepEqual(marks, [
+      [
+        [5, 0],
+        [5, 3],
+      ],
+      [
+        [5, 4],
+        [5, 7],
+      ],
+    ]);
+  });
+
   it("reports nothing when no checker flags anything", async () => {
     manager.checkers = [fakeChecker("a", { invertIncorrectAsCorrect: true, incorrect: [] })];
 
