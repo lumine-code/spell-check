@@ -47,6 +47,21 @@ describe("Reset locale configuration", () => {
     );
   });
 
+  for (const action of ["reload", "change", "deactivate"]) {
+    it(`retires an in-flight native dictionary on ${action}`, async () => {
+      const old = manager.localeCheckers[0];
+      const pending = old.check({}, "thiss");
+      assert.equal(old.spellchecker, null);
+      if (action === "reload") manager.reloadLocales();
+      if (action === "change") lumine.config.set("spell-check.locales", ["fr-FR"]);
+      if (action === "deactivate") manager.deactivate();
+      const result = await pending;
+      assert.equal(old.isEnabled(), false);
+      assert.equal(old.spellchecker, null);
+      assert.equal(result.incorrect, undefined);
+    });
+  }
+
   it("uses the editor language when the process requests the C locale", () => {
     useSystemLocale({ LANG: "C.UTF-8", LC_ALL: "C.UTF-8" }, "en-GB");
     lumine.config.set("spell-check.locales", []);
