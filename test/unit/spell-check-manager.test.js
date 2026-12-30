@@ -80,6 +80,76 @@ describe("SpellCheckerManager#check", () => {
 
   const check = (text) => manager.check({ projectPath: null, relativePath: "a.txt" }, text);
 
+  it("intersects offset pairs before budgeting and keeps provider arrays intact", async (t) => {
+    const text = "zz ".repeat(12000) + "documnet";
+    const offsets = new Uint32Array(24002);
+    for (let i = 0; i < 12000; i++) offsets.set([i * 3, i * 3 + 2], i * 2);
+    offsets.set([36000, 36008], 24000);
+    const locale = fakeChecker("native", { incorrectOffsets: offsets });
+    const original = manager.localeCheckers;
+    manager.localeCheckers = [locale];
+    t.after(() => {
+      manager.localeCheckers = original;
+    });
+    const call = t.mock.method(locale, "check");
+    const unsorted = Object.freeze([
+      { start: 36000, end: 36008 },
+      { start: 0, end: 2 },
+    ]);
+    manager.checkers = [
+      locale,
+      fakeChecker("service", { incorrect: unsorted }),
+      fakeChecker("known", { correct: [{ start: 0, end: 2 }] }),
+    ];
+    assert.deepEqual((await manager.check({ maxResults: 1 }, text)).misspellings, [
+      [
+        [0, 36000],
+        [0, 36008],
+      ],
+    ]);
+    assert.deepEqual(call.mock.calls[0].arguments[2], { offsets: true });
+    manager.checkers = [locale];
+    await assert.rejects(manager.check({ maxResults: 1 }, text), { code: "ERR_SPELL_CHECK_LIMIT" });
+  });
+
+  it("maps a combined second answer across all rechecked fragments", async () => {
+    const text = "aa-bb cc dd-ee";
+    const provider = fakeChecker("negative", {});
+    provider.check = (_args, input) => ({
+      incorrect:
+        input === text
+          ? [
+              { start: 0, end: 5 },
+              { start: 6, end: 8 },
+              { start: 9, end: 14 },
+            ]
+          : [{ start: 0, end: input.length }],
+    });
+    manager.checkers = [
+      provider,
+      fakeChecker("positive", {
+        correct: [
+          { start: 0, end: 3 },
+          { start: 11, end: 14 },
+        ],
+      }),
+    ];
+    assert.deepEqual((await check(text)).misspellings, [
+      [
+        [0, 3],
+        [0, 5],
+      ],
+      [
+        [0, 6],
+        [0, 8],
+      ],
+      [
+        [0, 9],
+        [0, 11],
+      ],
+    ]);
+  });
+
   it("slices only the built-in known-word pass and preserves the provider contract", async (t) => {
     const original = manager.knownWordsChecker;
     const known = new KnownWordsChecker(["SOFiSTiK"]);

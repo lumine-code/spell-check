@@ -146,6 +146,7 @@ describe("spell-check", () => {
       assert.equal(linter.name, "Spell Check");
       assert.equal(linter.scope, "file");
       assert.equal(linter.lintsOnChange, true);
+      assert.equal(linter.markerInvalidation, "inside");
       // Every editor arrives, because the `grammars` setting understands
       // descendant scopes that `grammarScopes` cannot express.
       assert.deepEqual(linter.grammarScopes, ["*"]);
@@ -159,6 +160,16 @@ describe("spell-check", () => {
       assert.deepEqual(wordsIn(messages), ["thiss"]);
       assert.equal(messages[0].severity, "hint");
       assert.equal(messages[0].excerpt, "thiss is not in the dictionary");
+    });
+
+    it("uses the checked text for every diagnostic without rereading editor ranges", async (t) => {
+      editor.setText("thiss\r\ngood documnet");
+      const read = t.mock.method(editor, "getTextInBufferRange");
+      assert.deepEqual(
+        (await lint()).map((message) => message.excerpt),
+        ["thiss is not in the dictionary", "documnet is not in the dictionary"],
+      );
+      assert.equal(read.mock.callCount(), 0);
     });
 
     it("reports the severity the setting asks for", async () => {
@@ -971,6 +982,39 @@ describe("spell-check", () => {
 
     const intentionsAt = (bufferPosition) =>
       intentions.getIntentions({ textEditor: editor, bufferPosition });
+
+    it("does not apply an old correction to a replacement at the same coordinates", async () => {
+      editor.setText("thiss");
+      await lint();
+      const offered = intentionsAt([0, 2]);
+      const correction = offered.find((item) => item.title === "this");
+      editor.setText("other");
+      assert.deepEqual(intentionsAt([0, 2]), []);
+      correction.selected();
+      assert.equal(editor.getText(), "other");
+    });
+
+    it("looks up the last word of a dense result without scanning previous diagnostics", () => {
+      const checker = main.checkerFor(editor);
+      const reads = [];
+      checker.messages = Array.from({ length: 10000 }, (_, i) => ({
+        get location() {
+          reads.push(i);
+          return {
+            position: [
+              [i, 1],
+              [i, 4],
+            ],
+          };
+        },
+      }));
+      assert.deepEqual(checker.misspellingAt([9999, 4]).serialize(), [
+        [9999, 1],
+        [9999, 4],
+      ]);
+      assert.equal(checker.misspellingAt([9999, 5]), null);
+      assert.ok(reads.length < 32);
+    });
 
     it("offers the dictionary's suggestions at a misspelling", async () => {
       editor.setText("thiss");

@@ -6,6 +6,25 @@ const KnownWordsChecker = require("../../lib/known-words-checker");
 const env = require("../../lib/checker-env");
 
 describe("spell checkers", () => {
+  it("shares only the last local suggestion and never leaks caller edits", (t) => {
+    const checker = new LocaleChecker("en-US", [], false, false);
+    const getCorrectionsForMisspelling = t.mock.fn((word) => [word]);
+    const dictionary = { getCorrectionsForMisspelling };
+    checker.install(dictionary, "packaged");
+    checker.suggest({}, "first").pop();
+    assert.deepEqual(checker.suggest({}, "first"), ["first"]);
+    assert.equal(getCorrectionsForMisspelling.mock.callCount(), 1);
+    checker.suggest({}, "second");
+    checker.suggest({}, "first");
+    assert.equal(getCorrectionsForMisspelling.mock.callCount(), 3);
+    checker.install(dictionary, "system");
+    checker.suggest({}, "first");
+    checker.suggest({}, "first");
+    assert.equal(getCorrectionsForMisspelling.mock.callCount(), 5);
+    checker.deactivate();
+    assert.deepEqual(checker.suggest({}, "first"), []);
+  });
+
   it("loads the bundled English dictionary and returns corrections", async () => {
     const checker = new LocaleChecker("en-US", [], false, false);
     assert.equal(typeof spellchecker.Spellchecker.prototype.loadHunspellAsync, "function");
@@ -13,6 +32,8 @@ describe("spell checkers", () => {
 
     assert.equal(checker.isEnabled(), true);
     assert.equal(result.incorrect.length, 1);
+    const compact = await checker.check({}, "correct thiss word", { offsets: true });
+    assert.deepEqual([...compact.incorrectOffsets], [8, 13]);
     assert.ok(checker.suggest({}, "thiss").includes("this"));
   });
 

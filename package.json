@@ -202,6 +202,11 @@
         "^1.0.0": "consumeLinterRegistry"
       }
     },
+    "linter.hub": {
+      "versions": {
+        "^1.0.0": "consumeLinterHub"
+      }
+    },
     "linter.lint": {
       "versions": {
         "^1.0.0": "consumeLinterLint"
